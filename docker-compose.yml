@@ -1,0 +1,27 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Your_Strong_Password123!"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      PORT: "8080"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=DeliveryProDb;User Id=sa;Password=Your_Strong_Password123!;TrustServerCertificate=True;Encrypt=True"
+      Jwt__SigningKey: "DeliveryPro_Local_Dev_SigningKey_AtLeast32Chars!"
+    depends_on:
+      - sqlserver
+
+volumes:
+  sqlserver_data:

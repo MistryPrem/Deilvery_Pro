@@ -1,0 +1,44 @@
+using DeliveryPro.Application.Common;
+using DeliveryPro.Application.DTOs;
+using DeliveryPro.Domain.Enums;
+
+namespace DeliveryPro.Application.Interfaces;
+
+public interface IAuthService
+{
+    Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
+    Task<AuthResponse> RefreshTokenAsync(string refreshToken, CancellationToken ct = default);
+    Task LogoutAsync(Guid userId, string? refreshToken, CancellationToken ct = default);
+    Task<UserDto> GetCurrentUserAsync(Guid userId, CancellationToken ct = default);
+}
+
+public interface IOrderService
+{
+    Task<PagedResult<OrderDto>> GetOrdersAsync(PaginationQuery query, OrderStatus? status, CancellationToken ct = default);
+    Task<OrderDto> GetOrderByIdAsync(Guid id, CancellationToken ct = default);
+    Task<OrderDto> CreateOrderAsync(CreateOrderRequest request, CancellationToken ct = default);
+    Task UpdateOrderStatusAsync(Guid id, OrderStatus status, CancellationToken ct = default);
+}
+
+public interface IDeliveryService
+{
+    Task<PagedResult<DeliveryDto>> GetDeliveriesAsync(PaginationQuery query, DeliveryStatus? status, Guid? driverId, CancellationToken ct = default);
+    Task<DeliveryDto> GetDeliveryByIdAsync(Guid id, CancellationToken ct = default);
+    Task<DeliveryDto> AssignDeliveryAsync(AssignDeliveryRequest request, Guid assignedByUserId, CancellationToken ct = default);
+    Task<DeliveryDto> UpdateStatusAsync(Guid id, UpdateDeliveryStatusRequest request, Guid userId, CancellationToken ct = default);
+    Task<DeliveryDto> FailDeliveryAsync(Guid id, FailDeliveryRequest request, Guid userId, CancellationToken ct = default);
+    Task<IReadOnlyList<DeliveryEventDto>> GetHistoryAsync(Guid id, CancellationToken ct = default);
+    Task SaveProofOfDeliveryAsync(Guid deliveryId, ProofOfDeliveryRequest request, CancellationToken ct = default);
+}
+
+public interface IRealtimeNotifier
+{
+    Task NotifyDriverLocationAsync(DriverLocationDto location, CancellationToken ct = default);
+    Task NotifyDeliveryAssignedAsync(Guid driverUserId, DeliveryDto delivery, CancellationToken ct = default);
+    Task NotifyDeliveryStatusChangedAsync(DeliveryDto delivery, CancellationToken ct = default);
+}
+
+public interface IPushNotificationService
+{
+    Task SendToDeviceAsync(string deviceToken, string title, string body, Dictionary<string, string>? data = null, CancellationToken ct = default);
+}
