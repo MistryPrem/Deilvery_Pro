@@ -7,6 +7,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { DeliveriesAndTrackingPage } from './pages/DeliveriesAndTrackingPage';
 import { FleetPage } from './pages/FleetPage';
+import { ReportsPage } from './pages/ReportsPage';
 
 function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) {
   const { isAuthenticated, user } = useSelector((s: RootState) => s.auth);
@@ -44,6 +45,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['SuperAdmin', 'Admin', 'Dispatcher']}>
               <FleetPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="reports"
+          element={
+            <ProtectedRoute allowedRoles={['SuperAdmin', 'Admin', 'Dispatcher']}>
+              <ReportsPage />
             </ProtectedRoute>
           }
         />

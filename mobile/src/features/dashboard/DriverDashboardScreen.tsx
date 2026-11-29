@@ -6,6 +6,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { clearTokens, mobileApi } from '../../api/client';
 import { flushOfflineQueue, getPendingQueueCount } from '../../database/offlineQueue';
 import { signOut } from '../../store/authSlice';
+import { toggleTheme } from '../../store/themeSlice';
+import { getTheme } from '../../theme/colors';
 import type { RootState } from '../../store';
 import type { DeliveryDto } from '../../types';
 import type { RootStackParamList } from '../../navigation/AppNavigator';
@@ -14,6 +16,8 @@ type Props = { navigation: NativeStackNavigationProp<RootStackParamList, 'Dashbo
 
 export function DriverDashboardScreen({ navigation }: Props) {
   const user = useSelector((s: RootState) => s.auth.user);
+  const isDark = useSelector((s: RootState) => s.theme.isDark);
+  const colors = getTheme(isDark);
   const dispatch = useDispatch();
 
   const [isOnline, setIsOnline] = useState(true);
@@ -83,22 +87,33 @@ export function DriverDashboardScreen({ navigation }: Props) {
 
   return (
     <ScrollView
-      style={styles.container}
+      style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.scrollContent}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       {/* Header Profile Card */}
-      <View style={styles.headerCard}>
+      <View style={[styles.headerCard, { backgroundColor: colors.cardHeader }]}>
         <View style={styles.headerTop}>
           <View>
             <Text style={styles.roleLabel}>ACTIVE DRIVER</Text>
             <Text style={styles.driverName}>{user?.fullName || 'Driver'}</Text>
           </View>
-          <View style={[styles.networkBadge, isOnline ? styles.badgeOnline : styles.badgeOffline]}>
-            <View style={[styles.dot, isOnline ? styles.dotOnline : styles.dotOffline]} />
-            <Text style={[styles.networkText, isOnline ? styles.textOnline : styles.textOffline]}>
-              {isOnline ? 'ONLINE' : 'OFFLINE'}
-            </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {/* Dark Mode Button */}
+            <TouchableOpacity
+              style={styles.themeToggleBtn}
+              onPress={() => dispatch(toggleTheme())}
+              activeOpacity={0.7}
+            >
+              <Text style={{ fontSize: 13 }}>{isDark ? '☀️ Light' : '🌙 Dark'}</Text>
+            </TouchableOpacity>
+
+            <View style={[styles.networkBadge, isOnline ? styles.badgeOnline : styles.badgeOffline]}>
+              <View style={[styles.dot, isOnline ? styles.dotOnline : styles.dotOffline]} />
+              <Text style={[styles.networkText, isOnline ? styles.textOnline : styles.textOffline]}>
+                {isOnline ? 'ONLINE' : 'OFFLINE'}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -117,40 +132,40 @@ export function DriverDashboardScreen({ navigation }: Props) {
 
       {/* KPI Stats Grid */}
       <View style={styles.statsRow}>
-        <View style={styles.statCard}>
-          <Text style={styles.statNumber}>{pendingCount}</Text>
-          <Text style={styles.statLabel}>Pending</Text>
+        <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.statNumber, { color: colors.text }]}>{pendingCount}</Text>
+          <Text style={[styles.statLabel, { color: colors.textMuted }]}>Pending</Text>
         </View>
-        <View style={[styles.statCard, { borderColor: '#bfdbfe' }]}>
-          <Text style={[styles.statNumber, { color: '#2563eb' }]}>{inTransitCount}</Text>
-          <Text style={styles.statLabel}>In Transit</Text>
+        <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: '#3b82f6' }]}>
+          <Text style={[styles.statNumber, { color: '#3b82f6' }]}>{inTransitCount}</Text>
+          <Text style={[styles.statLabel, { color: colors.textMuted }]}>In Transit</Text>
         </View>
-        <View style={[styles.statCard, { borderColor: '#bbf7d0' }]}>
-          <Text style={[styles.statNumber, { color: '#16a34a' }]}>{completedCount}</Text>
-          <Text style={styles.statLabel}>Delivered</Text>
+        <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: '#22c55e' }]}>
+          <Text style={[styles.statNumber, { color: '#22c55e' }]}>{completedCount}</Text>
+          <Text style={[styles.statLabel, { color: colors.textMuted }]}>Delivered</Text>
         </View>
       </View>
 
       {/* Action Tiles */}
-      <Text style={styles.sectionTitle}>WORKSTATION ACTIONS</Text>
+      <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>WORKSTATION ACTIONS</Text>
 
       <TouchableOpacity
-        style={styles.actionCard}
+        style={[styles.actionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
         onPress={() => navigation.navigate('Deliveries')}
         activeOpacity={0.7}
       >
-        <View style={styles.actionIconBox}>
+        <View style={[styles.actionIconBox, { backgroundColor: colors.primaryLight }]}>
           <Text style={{ fontSize: 20 }}>📦</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.actionTitle}>My Assigned Deliveries</Text>
-          <Text style={styles.actionSub}>View route addresses, customer info, and package details</Text>
+          <Text style={[styles.actionTitle, { color: colors.text }]}>My Assigned Deliveries</Text>
+          <Text style={[styles.actionSub, { color: colors.textMuted }]}>View route addresses, customer info, and package details</Text>
         </View>
-        <Text style={styles.arrowIcon}>›</Text>
+        <Text style={[styles.arrowIcon, { color: colors.textMuted }]}>›</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
-        style={styles.actionCard}
+        style={[styles.actionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
         onPress={() => {
           Alert.alert(
             'Barcode Scanner Simulation',
@@ -160,18 +175,22 @@ export function DriverDashboardScreen({ navigation }: Props) {
         }}
         activeOpacity={0.7}
       >
-        <View style={[styles.actionIconBox, { backgroundColor: '#fef3c7' }]}>
+        <View style={[styles.actionIconBox, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
           <Text style={{ fontSize: 20 }}>📷</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.actionTitle}>Scan Package Barcode</Text>
-          <Text style={styles.actionSub}>Verify package pickup or destination arrival</Text>
+          <Text style={[styles.actionTitle, { color: colors.text }]}>Scan Package Barcode</Text>
+          <Text style={[styles.actionSub, { color: colors.textMuted }]}>Verify package pickup or destination arrival</Text>
         </View>
-        <Text style={styles.arrowIcon}>›</Text>
+        <Text style={[styles.arrowIcon, { color: colors.textMuted }]}>›</Text>
       </TouchableOpacity>
 
       {/* Sign out */}
-      <TouchableOpacity style={styles.signOutBtn} onPress={handleLogout} activeOpacity={0.8}>
+      <TouchableOpacity
+        style={[styles.signOutBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+        onPress={handleLogout}
+        activeOpacity={0.8}
+      >
         <Text style={styles.signOutText}>Sign Out of Workstation</Text>
       </TouchableOpacity>
     </ScrollView>
@@ -179,15 +198,19 @@ export function DriverDashboardScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f1f5f9' },
+  container: { flex: 1 },
   scrollContent: { padding: 16, paddingBottom: 32 },
   headerCard: {
-    backgroundColor: '#0f172a', borderRadius: 16, padding: 20, marginBottom: 16,
-    shadowColor: '#0f172a', shadowOpacity: 0.15, shadowRadius: 10, elevation: 4,
+    borderRadius: 16, padding: 20, marginBottom: 16,
+    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, elevation: 4,
   },
   headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   roleLabel: { fontSize: 10, fontWeight: '800', color: '#94a3b8', letterSpacing: 1, marginBottom: 2 },
   driverName: { fontSize: 22, fontWeight: '800', color: '#ffffff' },
+  themeToggleBtn: {
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+  },
   networkBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   badgeOnline: { backgroundColor: 'rgba(22, 163, 74, 0.2)' },
   badgeOffline: { backgroundColor: 'rgba(220, 38, 38, 0.2)' },
@@ -206,27 +229,27 @@ const styles = StyleSheet.create({
   syncNowText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   statsRow: { flexDirection: 'row', gap: 10, marginBottom: 20 },
   statCard: {
-    flex: 1, backgroundColor: '#ffffff', borderRadius: 12, padding: 14,
-    borderWidth: 1, borderColor: '#e2e8f0', alignItems: 'center',
+    flex: 1, borderRadius: 12, padding: 14,
+    borderWidth: 1, alignItems: 'center',
   },
-  statNumber: { fontSize: 24, fontWeight: '800', color: '#0f172a' },
-  statLabel: { fontSize: 12, fontWeight: '600', color: '#64748b', marginTop: 2 },
-  sectionTitle: { fontSize: 11, fontWeight: '800', color: '#64748b', letterSpacing: 0.8, marginBottom: 10 },
+  statNumber: { fontSize: 24, fontWeight: '800' },
+  statLabel: { fontSize: 12, fontWeight: '600', marginTop: 2 },
+  sectionTitle: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginBottom: 10 },
   actionCard: {
-    backgroundColor: '#ffffff', borderRadius: 14, padding: 16, marginBottom: 12,
-    borderWidth: 1, borderColor: '#e2e8f0', flexDirection: 'row', alignItems: 'center', gap: 14,
+    borderRadius: 14, padding: 16, marginBottom: 12,
+    borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 14,
     shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, elevation: 1,
   },
   actionIconBox: {
-    width: 44, height: 44, borderRadius: 10, backgroundColor: '#eff6ff',
+    width: 44, height: 44, borderRadius: 10,
     alignItems: 'center', justifyContent: 'center',
   },
-  actionTitle: { fontSize: 15, fontWeight: '700', color: '#0f172a', marginBottom: 2 },
-  actionSub: { fontSize: 12, color: '#64748b', lineHeight: 16 },
-  arrowIcon: { fontSize: 24, color: '#cbd5e1', fontWeight: '300' },
+  actionTitle: { fontSize: 15, fontWeight: '700', marginBottom: 2 },
+  actionSub: { fontSize: 12, lineHeight: 16 },
+  arrowIcon: { fontSize: 24, fontWeight: '300' },
   signOutBtn: {
-    marginTop: 20, padding: 14, borderRadius: 12, backgroundColor: '#ffffff',
-    borderWidth: 1, borderColor: '#cbd5e1', alignItems: 'center',
+    marginTop: 20, padding: 14, borderRadius: 12,
+    borderWidth: 1, alignItems: 'center',
   },
-  signOutText: { color: '#dc2626', fontWeight: '700', fontSize: 14 },
+  signOutText: { color: '#ef4444', fontWeight: '700', fontSize: 14 },
 });

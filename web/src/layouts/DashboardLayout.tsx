@@ -1,6 +1,9 @@
+import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { LayoutDashboard, Package, Truck, MapPin, LogOut, Users, Bell, ChevronRight } from 'lucide-react';
+import {
+  LayoutDashboard, Package, Truck, MapPin, LogOut, Users, Bell, ChevronRight, BarChart3, Moon, Sun,
+} from 'lucide-react';
 import type { RootState } from '../store';
 import { logout } from '../store/authSlice';
 
@@ -8,6 +11,23 @@ export function DashboardLayout() {
   const { user } = useSelector((s: RootState) => s.auth);
   const dispatch = useDispatch();
   const navigate = useNavigate();
+
+  // Dark mode state
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    return localStorage.getItem('dp_theme') === 'dark';
+  });
+
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      localStorage.setItem('dp_theme', 'dark');
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+      localStorage.setItem('dp_theme', 'light');
+    }
+  }, [isDarkMode]);
+
+  const toggleTheme = () => setIsDarkMode((prev) => !prev);
 
   const roles = user?.roles ?? [];
   const isAdminOrDispatcher = roles.some((r) => ['SuperAdmin', 'Admin', 'Dispatcher'].includes(r));
@@ -79,6 +99,12 @@ export function DashboardLayout() {
               <span>Fleet & Drivers</span>
             </NavLink>
           )}
+          {isAdminOrDispatcher && (
+            <NavLink to="/reports" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <BarChart3 size={18} />
+              <span>Reports & Analytics</span>
+            </NavLink>
+          )}
         </nav>
 
         {/* User Card in Sidebar */}
@@ -132,17 +158,29 @@ export function DashboardLayout() {
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+            {/* Dark Mode Toggle Button */}
+            <button
+              onClick={toggleTheme}
+              className="btn btn-secondary"
+              style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }}
+              title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {isDarkMode ? <Sun size={15} color="#f59e0b" /> : <Moon size={15} color="#64748b" />}
+              <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+            </button>
+
             <div style={{
               display: 'flex',
               alignItems: 'center',
               gap: '0.4rem',
               padding: '0.35rem 0.75rem',
               borderRadius: '999px',
-              background: '#f1f5f9',
+              background: 'var(--surface-subtle)',
+              border: '1px solid var(--border)',
               fontSize: '0.8rem',
               fontWeight: 600,
-              color: '#475569',
+              color: 'var(--text)',
             }}>
               <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#16a34a' }} />
               API Connected
@@ -154,7 +192,7 @@ export function DashboardLayout() {
                 border: 'none',
                 cursor: 'pointer',
                 position: 'relative',
-                color: '#64748b',
+                color: 'var(--text-muted)',
                 display: 'flex',
                 alignItems: 'center',
               }}
