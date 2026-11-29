@@ -8,9 +8,13 @@ import { OrdersPage } from './pages/OrdersPage';
 import { DeliveriesAndTrackingPage } from './pages/DeliveriesAndTrackingPage';
 import { FleetPage } from './pages/FleetPage';
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const isAuthenticated = useSelector((s: RootState) => s.auth.isAuthenticated);
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
+function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) {
+  const { isAuthenticated, user } = useSelector((s: RootState) => s.auth);
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (allowedRoles && !user?.roles.some((r) => allowedRoles.includes(r))) {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
 }
 
 export function AppRoutes() {
@@ -19,9 +23,30 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
         <Route index element={<DashboardPage />} />
-        <Route path="orders" element={<OrdersPage />} />
-        <Route path="deliveries" element={<DeliveriesAndTrackingPage />} />
-        <Route path="fleet" element={<FleetPage />} />
+        <Route
+          path="orders"
+          element={
+            <ProtectedRoute allowedRoles={['SuperAdmin', 'Admin', 'Dispatcher', 'Customer']}>
+              <OrdersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="deliveries"
+          element={
+            <ProtectedRoute allowedRoles={['SuperAdmin', 'Admin', 'Dispatcher', 'DeliveryDriver']}>
+              <DeliveriesAndTrackingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="fleet"
+          element={
+            <ProtectedRoute allowedRoles={['SuperAdmin', 'Admin', 'Dispatcher']}>
+              <FleetPage />
+            </ProtectedRoute>
+          }
+        />
       </Route>
     </Routes>
   );

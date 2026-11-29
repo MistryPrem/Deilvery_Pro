@@ -2,7 +2,8 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import * as Keychain from 'react-native-keychain';
 
 // Android emulator uses 10.0.2.2 to reach host localhost; override for production Render URL
-export const API_BASE_URL = 'http://10.0.2.2:8080/api/v1';
+// export const API_BASE_URL = 'http://10.0.2.2:5149/api/v1';
+export const API_BASE_URL = 'http://localhost:5149/api/v1';
 
 const TOKEN_SERVICE = 'deliverypro_tokens';
 
