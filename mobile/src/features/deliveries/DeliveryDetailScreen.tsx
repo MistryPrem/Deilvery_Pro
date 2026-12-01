@@ -1,35 +1,43 @@
 import React, { useState } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, TextInput, Modal, ActivityIndicator,
-} from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSelector } from 'react-redux';
 import type { RouteProp } from '@react-navigation/native';
+import { getPalette, RADII } from '@shared/theme/tokens';
+import { validators } from '@shared/utils/validators';
 import { mobileApi } from '../../api/client';
 import { enqueueStatusUpdate } from '../../database/offlineQueue';
-import { getTheme } from '../../theme/colors';
 import type { RootState } from '../../store';
 import type { RootStackParamList } from '../../navigation/AppNavigator';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  Modal,
+  SelectField,
+  TextField,
+  useToast,
+} from '../../components/customs';
 
 type Props = { route: RouteProp<RootStackParamList, 'DeliveryDetail'> };
 
 export function DeliveryDetailScreen({ route }: Props) {
   const { delivery } = route.params;
   const isDark = useSelector((s: RootState) => s.theme.isDark);
-  const colors = getTheme(isDark);
+  const palette = getPalette(isDark);
+  const { showToast } = useToast();
 
   const [status, setStatus] = useState(delivery.status);
   const [loading, setLoading] = useState(false);
 
-  // POD Modal states
   const [showPodModal, setShowPodModal] = useState(false);
   const [recipientName, setRecipientName] = useState('');
   const [podNotes, setPodNotes] = useState('Delivered directly to recipient.');
-  const [photoAttached] = useState(true);
-  const [signatureCaptured] = useState(true);
 
-  // Issue modal
   const [showIssueModal, setShowIssueModal] = useState(false);
+  const [failureType, setFailureType] = useState('9');
   const [issueReason, setIssueReason] = useState('Customer unavailable at destination address.');
+  const [confirmFailOpen, setConfirmFailOpen] = useState(false);
 
   const updateStatus = async (nextStatus: number, label: string) => {
     const idempotencyKey = `${delivery.id}-${nextStatus}-${Date.now()}`;
@@ -42,7 +50,7 @@ export function DeliveryDetailScreen({ route }: Props) {
         longitude: -97.7431,
       });
       setStatus(nextStatus);
-      Alert.alert('Milestone Updated', `Status changed to "${label}".`);
+      showToast(`Status updated to "${label}".`, 'success');
     } catch {
       enqueueStatusUpdate({
         id: idempotencyKey,
@@ -54,13 +62,14 @@ export function DeliveryDetailScreen({ route }: Props) {
         createdAtUtc: new Date().toISOString(),
       });
       setStatus(nextStatus);
-      Alert.alert('Queued Offline', `Network offline. Status "${label}" queued for automatic background sync.`);
+      showToast(`Offline: "${label}" queued for sync.`, 'warning');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleFailDelivery = async (failureStatus: number) => {
+  const handleFailDelivery = async () => {
+    const failureStatus = Number(failureType);
     const idempotencyKey = `${delivery.id}-fail-${Date.now()}`;
     setLoading(true);
     try {
@@ -71,8 +80,9 @@ export function DeliveryDetailScreen({ route }: Props) {
         longitude: -97.7431,
       });
       setStatus(failureStatus);
+      setConfirmFailOpen(false);
       setShowIssueModal(false);
-      Alert.alert('Exception Logged', 'Failed delivery event recorded.');
+      showToast('Delivery exception logged.', 'warning');
     } catch {
       enqueueStatusUpdate({
         id: idempotencyKey,
@@ -83,16 +93,18 @@ export function DeliveryDetailScreen({ route }: Props) {
         createdAtUtc: new Date().toISOString(),
       });
       setStatus(failureStatus);
+      setConfirmFailOpen(false);
       setShowIssueModal(false);
-      Alert.alert('Queued Offline', 'Failure event stored in offline synchronization queue.');
+      showToast('Offline: Failure event queued for sync.', 'warning');
     } finally {
       setLoading(false);
     }
   };
 
   const handleCompletePod = async () => {
-    if (!recipientName.trim()) {
-      Alert.alert('Missing Info', 'Please enter recipient name or signing authority.');
+    const nameErr = validators.required('Recipient Name')(recipientName);
+    if (nameErr) {
+      showToast(nameErr, 'warning');
       return;
     }
 
@@ -127,235 +139,180 @@ export function DeliveryDetailScreen({ route }: Props) {
   ];
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.content}>
-      {/* Overview Card */}
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <ScrollView style={[styles.container, { backgroundColor: palette.bg }]} contentContainerStyle={styles.content}>
+      <Card>
         <View style={styles.cardHeader}>
-          <Text style={[styles.orderNumber, { color: colors.text }]}>{delivery.orderNumber}</Text>
-          <Text style={styles.statusPill}>Status: {status}</Text>
+          <Text style={[styles.orderNumber, { color: palette.text }]}>{delivery.orderNumber}</Text>
+          <Badge label={`Step ${status}/7`} variant={status === 7 ? 'success' : 'info'} dot />
         </View>
-        <Text style={[styles.trackingNumber, { color: colors.textMuted }]}>Tracking: {delivery.trackingNumber}</Text>
+        <Text style={[styles.trackingNumber, { color: palette.textMuted }]}>Tracking: {delivery.trackingNumber}</Text>
 
-        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+        <View style={[styles.divider, { backgroundColor: palette.border }]} />
 
         <View style={styles.customerRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>CUSTOMER</Text>
-            <Text style={[styles.customerName, { color: colors.text }]}>{delivery.customerName}</Text>
+            <Text style={[styles.label, { color: palette.textMuted }]}>CUSTOMER</Text>
+            <Text style={[styles.customerName, { color: palette.text }]}>{delivery.customerName}</Text>
           </View>
-          <TouchableOpacity
-            style={styles.callBtn}
-            onPress={() => Alert.alert('Customer Phone', `Calling ${delivery.customerPhone || '+1-555-0199'}`)}
-          >
-            <Text style={styles.callBtnText}>📞 Call Customer</Text>
-          </TouchableOpacity>
+          <Button
+            title="📞 Call"
+            size="sm"
+            variant="outline"
+            onPress={() => showToast(`Dialing ${delivery.customerPhone || '+1-555-0199'}...`, 'info')}
+          />
         </View>
-      </View>
+      </Card>
 
-      {/* Stepper Timeline Card */}
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[styles.cardTitle, { color: colors.textMuted }]}>DELIVERY MILESTONES</Text>
+      <Card title="Delivery Milestones">
         <View style={styles.stepperContainer}>
           {steps.map((st, i) => {
             const isCompleted = status >= st.code;
             const isCurrent = status === st.code;
             return (
               <View key={st.code} style={styles.stepRow}>
-                <View style={[styles.stepCircle, isCompleted ? styles.circleCompleted : { backgroundColor: colors.border }]}>
-                  <Text style={[styles.stepNumber, isCompleted ? styles.textCompleted : { color: colors.textMuted }]}>
+                <View style={[styles.stepCircle, { backgroundColor: isCompleted ? palette.success : palette.border }]}>
+                  <Text style={[styles.stepNumber, { color: isCompleted ? '#ffffff' : palette.textMuted }]}>
                     {isCompleted ? '✓' : i + 1}
                   </Text>
                 </View>
-                <Text style={[
-                  styles.stepLabel,
-                  { color: colors.textMuted },
-                  isCurrent && styles.stepLabelCurrent,
-                  isCompleted && { color: colors.text, fontWeight: '700' },
-                ]}>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    { color: isCurrent ? palette.primary : isCompleted ? palette.text : palette.textMuted },
+                    isCurrent && { fontWeight: '800' },
+                  ]}
+                >
                   {st.label} {isCurrent ? '(Active)' : ''}
                 </Text>
               </View>
             );
           })}
         </View>
-      </View>
+      </Card>
 
-      {/* Addresses */}
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[styles.cardTitle, { color: colors.textMuted }]}>ROUTE ADDRESSES</Text>
-
+      <Card title="Route Addresses">
         <View style={styles.addressBlock}>
-          <Text style={styles.addressType}>PICKUP LOCATION</Text>
-          <Text style={[styles.addressText, { color: colors.text }]}>{delivery.pickupAddress}</Text>
+          <Text style={[styles.addressType, { color: palette.textMuted }]}>PICKUP LOCATION</Text>
+          <Text style={[styles.addressText, { color: palette.text }]}>{delivery.pickupAddress}</Text>
         </View>
-
         <View style={styles.addressBlock}>
-          <Text style={[styles.addressType, { color: colors.primary }]}>DESTINATION DROPOFF</Text>
-          <Text style={[styles.addressText, { color: colors.text, fontWeight: '700' }]}>{delivery.deliveryAddress}</Text>
+          <Text style={[styles.addressType, { color: palette.primary }]}>DESTINATION DROPOFF</Text>
+          <Text style={[styles.addressText, { color: palette.text, fontWeight: '700' }]}>{delivery.deliveryAddress}</Text>
         </View>
-      </View>
+      </Card>
 
-      {/* Workflow Actions */}
-      <View style={[styles.actionsCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[styles.cardTitle, { color: colors.textMuted }]}>AVAILABLE DRIVER ACTIONS</Text>
-
-        {status === 1 && (
-          <TouchableOpacity style={styles.actionBtn} onPress={() => updateStatus(2, 'Accepted')} disabled={loading}>
-            <Text style={styles.actionBtnText}>Accept Route Assignment</Text>
-          </TouchableOpacity>
-        )}
-
-        {status === 2 && (
-          <TouchableOpacity style={styles.actionBtn} onPress={() => updateStatus(3, 'Reached Pickup')} disabled={loading}>
-            <Text style={styles.actionBtnText}>Arrived at Pickup Location</Text>
-          </TouchableOpacity>
-        )}
-
-        {status === 3 && (
-          <TouchableOpacity style={styles.actionBtn} onPress={() => updateStatus(4, 'Picked Up')} disabled={loading}>
-            <Text style={styles.actionBtnText}>Confirm Package Pickup</Text>
-          </TouchableOpacity>
-        )}
-
-        {status === 4 && (
-          <TouchableOpacity style={styles.actionBtn} onPress={() => updateStatus(5, 'In Transit')} disabled={loading}>
-            <Text style={styles.actionBtnText}>Departed (In Transit)</Text>
-          </TouchableOpacity>
-        )}
-
-        {status === 5 && (
-          <TouchableOpacity style={styles.actionBtn} onPress={() => updateStatus(6, 'Reached Destination')} disabled={loading}>
-            <Text style={styles.actionBtnText}>Arrived at Customer Destination</Text>
-          </TouchableOpacity>
-        )}
-
-        {status === 6 && (
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.completeBtn]}
-            onPress={() => setShowPodModal(true)}
-            disabled={loading}
-          >
-            <Text style={styles.actionBtnText}>Capture Proof of Delivery & Complete</Text>
-          </TouchableOpacity>
-        )}
-
-        {status < 7 && (
-          <TouchableOpacity
-            style={styles.issueBtn}
-            onPress={() => setShowIssueModal(true)}
-            disabled={loading}
-          >
-            <Text style={styles.issueBtnText}>Report Delivery Exception / Failure</Text>
-          </TouchableOpacity>
-        )}
-
-        {status === 7 && (
-          <View style={styles.completedBanner}>
-            <Text style={styles.completedText}>✓ Delivery Completed & Verified</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Proof of Delivery Modal */}
-      <Modal visible={showPodModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Proof of Delivery (POD)</Text>
-            <Text style={[styles.modalSub, { color: colors.textMuted }]}>Capture recipient confirmation and delivery photo</Text>
-
-            <View style={styles.modalInputGroup}>
-              <Text style={styles.inputLabel}>RECIPIENT NAME</Text>
-              <TextInput
-                style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
-                placeholder="e.g. Taylor Kim (Manager)"
-                placeholderTextColor={colors.textMuted}
-                value={recipientName}
-                onChangeText={setRecipientName}
-              />
+      <Card title="Driver Actions">
+        <View style={{ gap: 10 }}>
+          {status === 1 && (
+            <Button title="Accept Route Assignment" fullWidth loading={loading} onPress={() => updateStatus(2, 'Accepted')} />
+          )}
+          {status === 2 && (
+            <Button title="Arrived at Pickup Location" fullWidth loading={loading} onPress={() => updateStatus(3, 'Reached Pickup')} />
+          )}
+          {status === 3 && (
+            <Button title="Confirm Package Pickup" fullWidth loading={loading} onPress={() => updateStatus(4, 'Picked Up')} />
+          )}
+          {status === 4 && (
+            <Button title="Departed (In Transit)" fullWidth loading={loading} onPress={() => updateStatus(5, 'In Transit')} />
+          )}
+          {status === 5 && (
+            <Button title="Arrived at Destination" fullWidth loading={loading} onPress={() => updateStatus(6, 'Reached Destination')} />
+          )}
+          {status === 6 && (
+            <Button title="Capture Proof of Delivery & Complete" fullWidth loading={loading} onPress={() => setShowPodModal(true)} />
+          )}
+          {status < 7 && (
+            <Button
+              title="Report Delivery Exception / Failure"
+              variant="danger"
+              fullWidth
+              disabled={loading}
+              onPress={() => setShowIssueModal(true)}
+            />
+          )}
+          {status === 7 && (
+            <View style={[styles.completedBanner, { backgroundColor: palette.successSubtle }]}>
+              <Text style={[styles.completedText, { color: palette.success }]}>✓ Delivery Completed & Verified</Text>
             </View>
+          )}
+        </View>
+      </Card>
 
-            <View style={styles.modalInputGroup}>
-              <Text style={styles.inputLabel}>DELIVERY NOTES</Text>
-              <TextInput
-                style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
-                value={podNotes}
-                onChangeText={setPodNotes}
-              />
+      <Modal
+        visible={showPodModal}
+        onClose={() => setShowPodModal(false)}
+        title="Proof of Delivery (POD)"
+        subtitle="Capture recipient confirmation and delivery photo"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button title="Cancel" variant="secondary" fullWidth onPress={() => setShowPodModal(false)} disabled={loading} />
             </View>
-
-            <View style={[styles.verifyRow, { borderBottomColor: colors.divider }]}>
-              <Text style={[styles.verifyText, { color: colors.text }]}>📷 Delivery Photograph Attached</Text>
-              <Text style={styles.verifyCheck}>{photoAttached ? '✓ Verified' : '-'}</Text>
-            </View>
-
-            <View style={[styles.verifyRow, { borderBottomColor: colors.divider }]}>
-              <Text style={[styles.verifyText, { color: colors.text }]}>✍ Customer Signature Captured</Text>
-              <Text style={styles.verifyCheck}>{signatureCaptured ? '✓ Verified' : '-'}</Text>
-            </View>
-
-            <View style={[styles.verifyRow, { borderBottomColor: colors.divider }]}>
-              <Text style={[styles.verifyText, { color: colors.text }]}>📍 GPS Coordinates Recorded</Text>
-              <Text style={styles.verifyCheck}>30.2672, -97.7431</Text>
-            </View>
-
-            <View style={styles.modalButtons}>
-              <TouchableOpacity
-                style={[styles.cancelBtn, { borderColor: colors.border }]}
-                onPress={() => setShowPodModal(false)}
-                disabled={loading}
-              >
-                <Text style={[styles.cancelBtnText, { color: colors.textMuted }]}>Cancel</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.submitBtn}
-                onPress={handleCompletePod}
-                disabled={loading}
-              >
-                {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>Submit POD</Text>}
-              </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Button title="Submit POD" variant="primary" fullWidth loading={loading} onPress={handleCompletePod} />
             </View>
           </View>
+        }
+      >
+        <TextField
+          label="Recipient Name"
+          required
+          placeholder="e.g. Taylor Kim (Manager)"
+          value={recipientName}
+          onChangeText={setRecipientName}
+        />
+        <TextField label="Delivery Notes" value={podNotes} onChangeText={setPodNotes} multiline />
+        <View style={[styles.verifyRow, { borderBottomColor: palette.border }]}>
+          <Text style={{ color: palette.text, fontSize: 12 }}>📷 Delivery Photograph</Text>
+          <Badge label="Attached" variant="success" />
+        </View>
+        <View style={[styles.verifyRow, { borderBottomColor: palette.border }]}>
+          <Text style={{ color: palette.text, fontSize: 12 }}>✍ Customer Signature</Text>
+          <Badge label="Captured" variant="success" />
         </View>
       </Modal>
 
-      {/* Issue Modal */}
-      <Modal visible={showIssueModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
-            <Text style={[styles.modalTitle, { color: '#ef4444' }]}>Report Delivery Exception</Text>
-            <Text style={[styles.modalSub, { color: colors.textMuted }]}>Log reasons for failure or return initiation</Text>
-
-            <View style={styles.modalInputGroup}>
-              <Text style={styles.inputLabel}>FAILURE REASON</Text>
-              <TextInput
-                style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
-                value={issueReason}
-                onChangeText={setIssueReason}
-              />
+      <Modal
+        visible={showIssueModal}
+        onClose={() => setShowIssueModal(false)}
+        title="Report Delivery Exception"
+        subtitle="Select failure category and record detailed notes"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button title="Dismiss" variant="secondary" fullWidth onPress={() => setShowIssueModal(false)} />
             </View>
-
-            <TouchableOpacity style={[styles.issueOptionBtn, { backgroundColor: colors.inputBg, borderColor: colors.border }]} onPress={() => handleFailDelivery(9)}>
-              <Text style={styles.issueOptionText}>Customer Unavailable</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.issueOptionBtn, { backgroundColor: colors.inputBg, borderColor: colors.border }]} onPress={() => handleFailDelivery(10)}>
-              <Text style={styles.issueOptionText}>Address Incorrect / Issue</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.issueOptionBtn, { backgroundColor: colors.inputBg, borderColor: colors.border }]} onPress={() => handleFailDelivery(11)}>
-              <Text style={styles.issueOptionText}>Package Damaged</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.cancelBtn, { marginTop: 12, borderColor: colors.border }]}
-              onPress={() => setShowIssueModal(false)}
-            >
-              <Text style={[styles.cancelBtnText, { color: colors.textMuted }]}>Dismiss</Text>
-            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Button title="Submit Failure" variant="danger" fullWidth onPress={() => setConfirmFailOpen(true)} />
+            </View>
           </View>
-        </View>
+        }
+      >
+        <SelectField
+          label="Exception Category"
+          required
+          value={failureType}
+          onChange={setFailureType}
+          options={[
+            { label: 'Customer Unavailable', value: '9' },
+            { label: 'Address Incorrect / Issue', value: '10' },
+            { label: 'Package Damaged', value: '11' },
+            { label: 'Delivery Failed (Other)', value: '8' },
+          ]}
+        />
+        <TextField label="Failure Reason" required multiline value={issueReason} onChangeText={setIssueReason} />
       </Modal>
+
+      <ConfirmDialog
+        visible={confirmFailOpen}
+        title="Confirm Delivery Exception"
+        message="This will mark the delivery as failed and notify dispatchers. Continue?"
+        confirmLabel="Confirm Failure"
+        destructive
+        loading={loading}
+        onConfirm={handleFailDelivery}
+        onCancel={() => setConfirmFailOpen(false)}
+      />
     </ScrollView>
   );
 }
@@ -363,67 +320,22 @@ export function DeliveryDetailScreen({ route }: Props) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, paddingBottom: 40 },
-  card: {
-    borderRadius: 14, padding: 18, marginBottom: 14,
-    borderWidth: 1, shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 6, elevation: 1,
-  },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   orderNumber: { fontSize: 18, fontWeight: '800' },
-  statusPill: { fontSize: 12, fontWeight: '700', color: '#3b82f6' },
   trackingNumber: { fontSize: 12, fontFamily: 'monospace', marginTop: 2, marginBottom: 12 },
   divider: { height: 1, marginBottom: 12 },
   customerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  label: { fontSize: 10, fontWeight: '800', color: '#94a3b8', letterSpacing: 0.5 },
+  label: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   customerName: { fontSize: 15, fontWeight: '700', marginTop: 2 },
-  callBtn: { backgroundColor: '#eff6ff', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 },
-  callBtnText: { color: '#1d4ed8', fontSize: 12, fontWeight: '700' },
-  cardTitle: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginBottom: 12 },
   stepperContainer: { gap: 10 },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   stepCircle: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  circleCompleted: { backgroundColor: '#16a34a' },
   stepNumber: { fontSize: 11, fontWeight: '700' },
-  textCompleted: { color: '#ffffff' },
   stepLabel: { fontSize: 13 },
-  stepLabelCurrent: { color: '#3b82f6', fontWeight: '800' },
   addressBlock: { marginBottom: 10 },
-  addressType: { fontSize: 10, fontWeight: '800', color: '#94a3b8', letterSpacing: 0.5, marginBottom: 2 },
+  addressType: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5, marginBottom: 2 },
   addressText: { fontSize: 14, lineHeight: 18 },
-  actionsCard: {
-    borderRadius: 14, padding: 18, marginBottom: 14,
-    borderWidth: 1, gap: 10,
-  },
-  actionBtn: { backgroundColor: '#2563eb', paddingVertical: 14, borderRadius: 10, alignItems: 'center' },
-  completeBtn: { backgroundColor: '#16a34a' },
-  actionBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
-  issueBtn: { backgroundColor: 'rgba(239, 68, 68, 0.15)', paddingVertical: 12, borderRadius: 10, alignItems: 'center' },
-  issueBtnText: { color: '#ef4444', fontSize: 13, fontWeight: '700' },
-  completedBanner: { backgroundColor: 'rgba(34, 197, 94, 0.15)', padding: 14, borderRadius: 10, alignItems: 'center' },
-  completedText: { color: '#22c55e', fontWeight: '800', fontSize: 15 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
-  modalContent: { borderRadius: 18, padding: 22 },
-  modalTitle: { fontSize: 18, fontWeight: '800' },
-  modalSub: { fontSize: 12, marginTop: 2, marginBottom: 16 },
-  modalInputGroup: { marginBottom: 14 },
-  inputLabel: { fontSize: 10, fontWeight: '800', color: '#94a3b8', letterSpacing: 0.5, marginBottom: 4 },
-  modalInput: {
-    borderWidth: 1, borderRadius: 8,
-    paddingHorizontal: 12, paddingVertical: 10, fontSize: 14,
-  },
-  verifyRow: {
-    flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8,
-    borderBottomWidth: 1,
-  },
-  verifyText: { fontSize: 12, fontWeight: '500' },
-  verifyCheck: { fontSize: 12, color: '#22c55e', fontWeight: '700' },
-  modalButtons: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  cancelBtn: { flex: 1, padding: 12, borderRadius: 8, borderWidth: 1, alignItems: 'center' },
-  cancelBtnText: { fontWeight: '700' },
-  submitBtn: { flex: 1, padding: 12, borderRadius: 8, backgroundColor: '#16a34a', alignItems: 'center' },
-  submitBtnText: { color: '#ffffff', fontWeight: '700' },
-  issueOptionBtn: {
-    borderWidth: 1, padding: 12, borderRadius: 8,
-    marginBottom: 8, alignItems: 'center',
-  },
-  issueOptionText: { color: '#ef4444', fontWeight: '600', fontSize: 13 },
+  completedBanner: { padding: 14, borderRadius: RADII.md, alignItems: 'center' },
+  completedText: { fontWeight: '800', fontSize: 15 },
+  verifyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1 },
 });

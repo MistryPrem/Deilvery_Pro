@@ -1,6 +1,10 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Users, Truck, Plus, X } from 'lucide-react';
+import { Users, Truck, Plus } from 'lucide-react';
+import { validators } from '@shared/utils/validators';
 import { apiClient } from '../api/client';
+import {
+  Badge, Button, Card, DatePicker, Modal, SelectField, Skeleton, TextField, useToast,
+} from '../components/customs';
 import type { DriverDto, VehicleDto } from '../types';
 
 export function FleetPage() {
@@ -8,16 +12,26 @@ export function FleetPage() {
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
   const [activeTab, setActiveTab] = useState<'drivers' | 'vehicles'>('drivers');
   const [showVehicleModal, setShowVehicleModal] = useState(false);
+  const [showDriverModal, setShowDriverModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Form states for vehicle registration
   const [regNum, setRegNum] = useState('');
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [vehicleType, setVehicleType] = useState('Cargo Van');
   const [capacityKg, setCapacityKg] = useState('1200');
+
+  const [driverName, setDriverName] = useState('');
+  const [driverEmail, setDriverEmail] = useState('');
+  const [driverPassword, setDriverPassword] = useState('Demo@12345!');
+  const [driverPhone, setDriverPhone] = useState('');
+  const [licenseNumber, setLicenseNumber] = useState('');
+  const [licenseExpiry, setLicenseExpiry] = useState<Date | null>(() => new Date(Date.now() + 365 * 86400000));
+  const [assignedVehicleId, setAssignedVehicleId] = useState('');
+
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const { showToast } = useToast();
 
   const loadFleet = () => {
     setLoading(true);
@@ -29,7 +43,7 @@ export function FleetPage() {
         setDrivers(dRes.data);
         setVehicles(vRes.data);
       })
-      .catch(() => {})
+      .catch(() => showToast('Failed to load fleet records.', 'error'))
       .finally(() => setLoading(false));
   };
 
@@ -41,15 +55,23 @@ export function FleetPage() {
       setDrivers((prev) =>
         prev.map((d) => (d.id === driver.id ? { ...d, isAvailable: !d.isAvailable } : d))
       );
+      showToast(`${driver.fullName} marked as ${!driver.isAvailable ? 'Available' : 'On Delivery'}.`, 'success');
     } catch {
-      // Revert if error
+      showToast('Could not update driver availability.', 'error');
     }
   };
 
   const handleAddVehicle = async (e: FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setErrorMsg('');
+    const plateErr = validators.required('Registration Plate #')(regNum);
+    const capErr = validators.positiveNumber('Payload Capacity')(capacityKg);
+    if (plateErr || capErr) {
+      setErrorMsg(plateErr || capErr || '');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       await apiClient.post('/vehicles', {
         registrationNumber: regNum.trim().toUpperCase(),
@@ -58,6 +80,7 @@ export function FleetPage() {
         vehicleType,
         capacityKg: Number(capacityKg),
       });
+      showToast('Vehicle registered successfully.', 'success');
       setShowVehicleModal(false);
       setRegNum('');
       setMake('');
@@ -71,12 +94,48 @@ export function FleetPage() {
     }
   };
 
+  const handleAddDriver = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    const nameErr = validators.required('Full Name')(driverName);
+    const emailErr = validators.email(driverEmail);
+    const licErr = validators.required('License Number')(licenseNumber);
+    if (nameErr || emailErr || licErr || !licenseExpiry) {
+      setErrorMsg(nameErr || emailErr || licErr || 'Please select a license expiry date.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiClient.post('/drivers', {
+        fullName: driverName.trim(),
+        email: driverEmail.trim(),
+        password: driverPassword,
+        phoneNumber: driverPhone.trim() || undefined,
+        licenseNumber: licenseNumber.trim().toUpperCase(),
+        licenseExpiryUtc: licenseExpiry.toISOString(),
+        assignedVehicleId: assignedVehicleId || null,
+      });
+      showToast('Driver registered successfully.', 'success');
+      setShowDriverModal(false);
+      setDriverName('');
+      setDriverEmail('');
+      setDriverPhone('');
+      setLicenseNumber('');
+      loadFleet();
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Failed to register driver.';
+      setErrorMsg(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const availableDriversCount = drivers.filter((d) => d.isAvailable).length;
   const availableVehiclesCount = vehicles.filter((v) => v.status === 1).length;
 
   return (
     <div style={{ display: 'grid', gap: '1.25rem' }}>
-      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.02em' }}>
@@ -87,67 +146,53 @@ export function FleetPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
-          {activeTab === 'vehicles' && (
-            <button className="btn btn-primary" onClick={() => setShowVehicleModal(true)}>
-              <Plus size={16} /> Register Vehicle
-            </button>
-          )}
+          <Button variant="secondary" leftIcon={<Plus size={16} />} onPress={() => { setErrorMsg(''); setShowDriverModal(true); }}>
+            Register Driver
+          </Button>
+          <Button leftIcon={<Plus size={16} />} onPress={() => { setErrorMsg(''); setShowVehicleModal(true); }}>
+            Register Vehicle
+          </Button>
         </div>
       </div>
 
-      {/* KPI bar */}
       <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-        <div className="card">
+        <Card>
           <div className="card-title">Total Drivers</div>
           <div className="card-value">{drivers.length}</div>
-          <div style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: 600, marginTop: '0.2rem' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--success)', fontWeight: 600, marginTop: '0.2rem' }}>
             {availableDriversCount} Available Now
           </div>
-        </div>
-        <div className="card">
+        </Card>
+        <Card>
           <div className="card-title">Total Vehicles</div>
           <div className="card-value">{vehicles.length}</div>
-          <div style={{ fontSize: '0.75rem', color: '#2563eb', fontWeight: 600, marginTop: '0.2rem' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 600, marginTop: '0.2rem' }}>
             {availableVehiclesCount} Ready for dispatch
           </div>
-        </div>
+        </Card>
       </div>
 
-      {/* Tabs */}
-      <div className="card" style={{ padding: '0.5rem', display: 'flex', gap: '0.5rem' }}>
-        <button
-          type="button"
-          onClick={() => setActiveTab('drivers')}
-          style={{
-            display: 'flex', alignItems: 'center', gap: '0.5rem',
-            padding: '0.5rem 1rem', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 700,
-            border: 'none', cursor: 'pointer', transition: 'all 0.15s',
-            background: activeTab === 'drivers' ? '#2563eb' : 'transparent',
-            color: activeTab === 'drivers' ? '#ffffff' : '#64748b',
-          }}
+      <Card style={{ padding: '0.5rem', display: 'flex', gap: '0.5rem' }}>
+        <Button
+          variant={activeTab === 'drivers' ? 'primary' : 'ghost'}
+          leftIcon={<Users size={16} />}
+          onPress={() => setActiveTab('drivers')}
         >
-          <Users size={16} /> Drivers ({drivers.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('vehicles')}
-          style={{
-            display: 'flex', alignItems: 'center', gap: '0.5rem',
-            padding: '0.5rem 1rem', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 700,
-            border: 'none', cursor: 'pointer', transition: 'all 0.15s',
-            background: activeTab === 'vehicles' ? '#2563eb' : 'transparent',
-            color: activeTab === 'vehicles' ? '#ffffff' : '#64748b',
-          }}
+          Drivers ({drivers.length})
+        </Button>
+        <Button
+          variant={activeTab === 'vehicles' ? 'primary' : 'ghost'}
+          leftIcon={<Truck size={16} />}
+          onPress={() => setActiveTab('vehicles')}
         >
-          <Truck size={16} /> Vehicles ({vehicles.length})
-        </button>
-      </div>
+          Vehicles ({vehicles.length})
+        </Button>
+      </Card>
 
-      {/* Drivers Tab Content */}
       {activeTab === 'drivers' && (
-        <div className="card table-wrap">
+        <Card className="table-wrap">
           {loading ? (
-            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>Loading drivers...</div>
+            <Skeleton rows={4} />
           ) : (
             <table>
               <thead>
@@ -164,44 +209,37 @@ export function FleetPage() {
                 {drivers.map((d) => (
                   <tr key={d.id}>
                     <td style={{ fontWeight: 700 }}>{d.fullName}</td>
-                    <td style={{ color: '#64748b' }}>{d.email}</td>
+                    <td style={{ color: 'var(--text-muted)' }}>{d.email}</td>
                     <td style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{d.licenseNumber}</td>
                     <td>
                       {d.assignedVehicleReg ? (
-                        <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', fontWeight: 600, padding: '0.2rem 0.5rem', background: '#f1f5f9', borderRadius: '4px' }}>
+                        <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', fontWeight: 600, padding: '0.2rem 0.5rem', background: 'var(--surface-subtle)', borderRadius: '4px' }}>
                           {d.assignedVehicleReg}
                         </span>
                       ) : (
-                        <span style={{ color: '#94a3b8' }}>None</span>
+                        <span style={{ color: 'var(--text-muted)' }}>None</span>
                       )}
                     </td>
                     <td>
-                      <span className={`badge ${d.isAvailable ? 'badge-success' : 'badge-warning'}`}>
-                        {d.isAvailable ? 'Available' : 'On Delivery'}
-                      </span>
+                      <Badge label={d.isAvailable ? 'Available' : 'On Delivery'} variant={d.isAvailable ? 'success' : 'warning'} dot />
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem' }}
-                        onClick={() => toggleDriverAvailability(d)}
-                      >
-                        Toggle to {d.isAvailable ? 'On Delivery' : 'Available'}
-                      </button>
+                      <Button size="sm" variant="secondary" onPress={() => toggleDriverAvailability(d)}>
+                        Set {d.isAvailable ? 'On Delivery' : 'Available'}
+                      </Button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-        </div>
+        </Card>
       )}
 
-      {/* Vehicles Tab Content */}
       {activeTab === 'vehicles' && (
-        <div className="card table-wrap">
+        <Card className="table-wrap">
           {loading ? (
-            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>Loading fleet...</div>
+            <Skeleton rows={4} />
           ) : (
             <table>
               <thead>
@@ -216,117 +254,106 @@ export function FleetPage() {
               <tbody>
                 {vehicles.map((v) => (
                   <tr key={v.id}>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0f172a' }}>{v.registrationNumber}</td>
+                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{v.registrationNumber}</td>
                     <td>{v.make} {v.model}</td>
                     <td>{v.vehicleType}</td>
                     <td style={{ fontWeight: 600 }}>{v.capacityKg} kg</td>
                     <td>
-                      <span className={`badge ${v.status === 1 ? 'badge-success' : v.status === 2 ? 'badge-warning' : 'badge-danger'}`}>
-                        {v.status === 1 ? 'Available' : v.status === 2 ? 'In Use' : 'Maintenance'}
-                      </span>
+                      <Badge
+                        label={v.status === 1 ? 'Available' : v.status === 2 ? 'In Use' : 'Maintenance'}
+                        variant={v.status === 1 ? 'success' : v.status === 2 ? 'warning' : 'danger'}
+                        dot
+                      />
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-        </div>
+        </Card>
       )}
 
-      {/* Add Vehicle Modal */}
-      {showVehicleModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(3px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem',
-        }}>
-          <div className="card" style={{ width: '100%', maxWidth: '520px', padding: '1.75rem', position: 'relative' }}>
-            <button
-              onClick={() => setShowVehicleModal(false)}
-              style={{ position: 'absolute', right: '1.25rem', top: '1.25rem', background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
-            >
-              <X size={20} />
-            </button>
-
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '0.25rem' }}>Register New Vehicle</h2>
-            <p style={{ fontSize: '0.825rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-              Add a delivery van or freight truck to your commercial fleet pool.
-            </p>
-
-            <form onSubmit={handleAddVehicle}>
-              <div className="form-group">
-                <label className="form-label">Registration Plate #</label>
-                <input
-                  className="input"
-                  placeholder="e.g. DP-VAN-303"
-                  value={regNum}
-                  onChange={(e) => setRegNum(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vehicle Make</label>
-                  <input
-                    className="input"
-                    placeholder="e.g. Ford, Mercedes"
-                    value={make}
-                    onChange={(e) => setMake(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vehicle Model</label>
-                  <input
-                    className="input"
-                    placeholder="e.g. Transit 250"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Type</label>
-                  <select className="input" value={vehicleType} onChange={(e) => setVehicleType(e.target.value)}>
-                    <option value="Cargo Van">Cargo Van</option>
-                    <option value="Box Truck">Box Truck</option>
-                    <option value="Electric Delivery Van">Electric Delivery Van</option>
-                    <option value="Motorcycle / Scooter">Motorcycle / Scooter</option>
-                  </select>
-                </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Payload Capacity (kg)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    value={capacityKg}
-                    onChange={(e) => setCapacityKg(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-
-              {errorMsg && (
-                <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', fontSize: '0.825rem', marginBottom: '1rem' }}>
-                  {errorMsg}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowVehicleModal(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? 'Registering...' : 'Save Vehicle'}
-                </button>
-              </div>
-            </form>
+      <Modal
+        visible={showVehicleModal}
+        onClose={() => setShowVehicleModal(false)}
+        title="Register New Vehicle"
+        subtitle="Add a delivery van or freight truck to your commercial fleet pool."
+        maxWidth="520px"
+      >
+        <form onSubmit={handleAddVehicle}>
+          <TextField label="Registration Plate #" required placeholder="e.g. DP-VAN-303" value={regNum} onChangeText={setRegNum} />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+            <TextField label="Vehicle Make" required placeholder="e.g. Ford" value={make} onChangeText={setMake} />
+            <TextField label="Vehicle Model" required placeholder="e.g. Transit 250" value={model} onChangeText={setModel} />
           </div>
-        </div>
-      )}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+            <SelectField
+              label="Vehicle Type"
+              value={vehicleType}
+              onChange={setVehicleType}
+              options={[
+                { label: 'Cargo Van', value: 'Cargo Van' },
+                { label: 'Box Truck', value: 'Box Truck' },
+                { label: 'Electric Delivery Van', value: 'Electric Delivery Van' },
+                { label: 'Motorcycle / Scooter', value: 'Motorcycle / Scooter' },
+              ]}
+            />
+            <TextField label="Payload Capacity (kg)" type="number" required value={capacityKg} onChangeText={setCapacityKg} />
+          </div>
+          {errorMsg && <p className="error-text" style={{ marginBottom: '0.85rem' }}>{errorMsg}</p>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <Button variant="secondary" onPress={() => setShowVehicleModal(false)}>Cancel</Button>
+            <Button type="submit" loading={submitting}>Save Vehicle</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        visible={showDriverModal}
+        onClose={() => setShowDriverModal(false)}
+        title="Register Delivery Driver"
+        subtitle="Create a driver account with license details and optional vehicle assignment."
+        maxWidth="560px"
+      >
+        <form onSubmit={handleAddDriver}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+            <TextField label="Full Name" required placeholder="e.g. Elena Vance" value={driverName} onChangeText={setDriverName} />
+            <TextField label="Work Email" type="email" required placeholder="driver2@deliverypro.dev" value={driverEmail} onChangeText={setDriverEmail} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+            <TextField label="Initial Password" type="password" secureTextEntry required value={driverPassword} onChangeText={setDriverPassword} />
+            <TextField label="Phone Number" type="tel" placeholder="+1-555-0188" value={driverPhone} onChangeText={setDriverPhone} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+            <TextField label="License Number" required placeholder="DL-8834201" value={licenseNumber} onChangeText={setLicenseNumber} />
+            <DatePicker
+              label="License Expiry Date"
+              required
+              value={licenseExpiry}
+              onChange={setLicenseExpiry}
+              minDate={new Date()}
+            />
+          </div>
+          <SelectField
+            label="Assigned Vehicle (Optional)"
+            value={assignedVehicleId}
+            onChange={setAssignedVehicleId}
+            placeholder="None selected"
+            options={[
+              { label: 'No Vehicle Assigned', value: '' },
+              ...vehicles.map((v) => ({
+                label: `${v.registrationNumber} (${v.make} ${v.model})`,
+                value: v.id,
+              })),
+            ]}
+          />
+          {errorMsg && <p className="error-text" style={{ marginBottom: '0.85rem' }}>{errorMsg}</p>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <Button variant="secondary" onPress={() => setShowDriverModal(false)}>Cancel</Button>
+            <Button type="submit" loading={submitting}>Save Driver</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
