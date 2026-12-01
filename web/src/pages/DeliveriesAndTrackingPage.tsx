@@ -4,7 +4,7 @@ import { combineDateAndTimeToIsoUtc } from '@shared/utils/dateUtils';
 import { apiClient } from '../api/client';
 import { createTrackingConnection } from '../services/signalrService';
 import {
-  Badge, Button, Card, DateTimePicker, EmptyState, Modal, SelectField, TextField, useToast,
+  Badge, Button, Card, DateTimePicker, EmptyState, LiveTrackingMap, Modal, SelectField, TextField, useToast,
 } from '../components/customs';
 import type { DeliveryDto, DriverDto, DriverLocationDto, OrderDto, PagedResult, VehicleDto } from '../types';
 
@@ -121,7 +121,7 @@ export function DeliveriesAndTrackingPage() {
     }
   };
 
-  const mapKey = import.meta.env.VITE_MAPTILER_API_KEY;
+  const driverLocationList = Object.values(locations);
 
   return (
     <div style={{ display: 'grid', gap: '1.25rem' }}>
@@ -157,13 +157,11 @@ export function DeliveriesAndTrackingPage() {
           <Badge label={`${Object.keys(locations).length} Active Transmitters`} variant="info" />
         </div>
 
-        {!mapKey && (
-          <div style={{ padding: '0.75rem 1rem', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.1)', fontSize: '0.8rem', color: '#94a3b8', marginBottom: '1rem' }}>
-            MapTiler API key not configured — streaming live coordinate radar feed with real-time timestamps.
-          </div>
-        )}
+        <div style={{ marginBottom: '1rem' }}>
+          <LiveTrackingMap locations={driverLocationList} />
+        </div>
 
-        {Object.values(locations).length === 0 ? (
+        {driverLocationList.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '1.75rem 1rem', color: '#94a3b8' }}>
             <MapPin size={32} color="#475569" style={{ margin: '0 auto 0.5rem' }} />
             <p style={{ fontWeight: 600, fontSize: '0.9rem' }}>Awaiting driver GPS transmission events...</p>

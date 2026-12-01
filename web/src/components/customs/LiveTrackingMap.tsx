@@ -1,0 +1,119 @@
+import { useEffect, useRef, useState } from 'react';
+import { Map, Marker, NavigationControl, Popup } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import type { DriverLocationDto } from '../../types';
+
+export interface LiveTrackingMapProps {
+  locations: DriverLocationDto[];
+}
+
+const DEFAULT_CENTER: [number, number] = [-97.7431, 30.2672]; // Austin, TX (seed default)
+
+export function LiveTrackingMap({ locations }: LiveTrackingMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<Map | null>(null);
+  const markersRef = useRef<Record<string, Marker>>({});
+  const [mapError, setMapError] = useState(false);
+
+  const mapTilerKey = import.meta.env.VITE_MAPTILER_API_KEY;
+  const styleUrl = mapTilerKey
+    ? `https://api.maptiler.com/maps/streets-v2/style.json?key=${mapTilerKey}`
+    : 'https://tiles.openfreemap.org/styles/liberty';
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    try {
+      const map = new Map({
+        container: containerRef.current,
+        style: styleUrl,
+        center: DEFAULT_CENTER,
+        zoom: 11,
+      });
+
+      map.addControl(new NavigationControl(), 'top-right');
+      map.on('error', () => {
+        // Keep map interactive if a tile fails, only fallback if initialization fails
+      });
+
+      mapRef.current = map;
+
+      return () => {
+        Object.values(markersRef.current).forEach((m) => m.remove());
+        markersRef.current = {};
+        map.remove();
+        mapRef.current = null;
+      };
+    } catch {
+      setMapError(true);
+    }
+  }, [styleUrl]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const activeIds = new Set(locations.map((l) => l.driverId));
+    Object.entries(markersRef.current).forEach(([id, marker]) => {
+      if (!activeIds.has(id)) {
+        marker.remove();
+        delete markersRef.current[id];
+      }
+    });
+
+    locations.forEach((loc) => {
+      const lngLat: [number, number] = [loc.longitude, loc.latitude];
+      const existing = markersRef.current[loc.driverId];
+      if (existing) {
+        existing.setLngLat(lngLat);
+      } else {
+        const el = document.createElement('div');
+        el.style.width = '18px';
+        el.style.height = '18px';
+        el.style.borderRadius = '50%';
+        el.style.background = '#2563eb';
+        el.style.border = '3px solid #ffffff';
+        el.style.boxShadow = '0 2px 8px rgba(37, 99, 235, 0.6)';
+
+        const popup = new Popup({ offset: 18 }).setText(
+          `${loc.driverName} (${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)})`
+        );
+
+        const marker = new Marker({ element: el })
+          .setLngLat(lngLat)
+          .setPopup(popup)
+          .addTo(map);
+        markersRef.current[loc.driverId] = marker;
+      }
+    });
+
+    if (locations.length > 0) {
+      const latest = locations[locations.length - 1];
+      map.flyTo({ center: [latest.longitude, latest.latitude], zoom: 13, essential: true });
+    }
+  }, [locations]);
+
+  if (mapError) {
+    return (
+      <div style={{
+        height: '300px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.12)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: '0.85rem',
+      }}>
+        Interactive WebGL map unavailable in this browser — showing live GPS coordinate stream below.
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ position: 'relative', borderRadius: '12px', overflow: 'hidden', border: '1px solid rgba(255, 255, 255, 0.12)' }}>
+      <div ref={containerRef} style={{ width: '100%', height: '320px' }} />
+      <div style={{
+        position: 'absolute', bottom: '8px', left: '8px',
+        background: 'rgba(15, 23, 42, 0.8)', color: '#cbd5e1', fontSize: '0.7rem',
+        padding: '3px 8px', borderRadius: '6px', pointerEvents: 'none',
+      }}>
+        {mapTilerKey ? '© MapTiler © OpenStreetMap contributors' : 'OpenFreeMap (Free) • © OpenStreetMap contributors'}
+      </div>
+    </div>
+  );
+}

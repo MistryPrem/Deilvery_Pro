@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSelector } from 'react-redux';
 import type { RouteProp } from '@react-navigation/native';
@@ -6,6 +6,11 @@ import { getPalette, RADII } from '@shared/theme/tokens';
 import { validators } from '@shared/utils/validators';
 import { mobileApi } from '../../api/client';
 import { enqueueStatusUpdate } from '../../database/offlineQueue';
+import {
+  type Coordinates,
+  getCurrentCoordinates,
+  startActiveDeliveryTracking,
+} from '../../services/locationService';
 import type { RootState } from '../../store';
 import type { RootStackParamList } from '../../navigation/AppNavigator';
 import {
@@ -29,6 +34,29 @@ export function DeliveryDetailScreen({ route }: Props) {
 
   const [status, setStatus] = useState(delivery.status);
   const [loading, setLoading] = useState(false);
+  const [isTrackingGps, setIsTrackingGps] = useState(false);
+  const [lastCoords, setLastCoords] = useState<Coordinates | null>(null);
+
+  useEffect(() => {
+    if (!isTrackingGps || status >= 7) return;
+    let stopFn: (() => void) | undefined;
+    let cancelled = false;
+
+    void startActiveDeliveryTracking(delivery.id, (coords) => {
+      if (!cancelled) setLastCoords(coords);
+    }).then((stop) => {
+      if (cancelled) {
+        stop();
+      } else {
+        stopFn = stop;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      stopFn?.();
+    };
+  }, [isTrackingGps, status, delivery.id]);
 
   const [showPodModal, setShowPodModal] = useState(false);
   const [recipientName, setRecipientName] = useState('');
@@ -42,14 +70,17 @@ export function DeliveryDetailScreen({ route }: Props) {
   const updateStatus = async (nextStatus: number, label: string) => {
     const idempotencyKey = `${delivery.id}-${nextStatus}-${Date.now()}`;
     setLoading(true);
+    const coords = (await getCurrentCoordinates()) ?? lastCoords;
     try {
       await mobileApi.patch(`/deliveries/${delivery.id}/status`, {
         status: nextStatus,
         idempotencyKey,
-        latitude: 30.2672,
-        longitude: -97.7431,
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
       });
       setStatus(nextStatus);
+      if (nextStatus >= 2 && nextStatus < 7) setIsTrackingGps(true);
+      if (nextStatus >= 7) setIsTrackingGps(false);
       showToast(`Status updated to "${label}".`, 'success');
     } catch {
       enqueueStatusUpdate({
@@ -57,8 +88,8 @@ export function DeliveryDetailScreen({ route }: Props) {
         deliveryId: delivery.id,
         status: nextStatus,
         idempotencyKey,
-        latitude: 30.2672,
-        longitude: -97.7431,
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
         createdAtUtc: new Date().toISOString(),
       });
       setStatus(nextStatus);
@@ -72,14 +103,16 @@ export function DeliveryDetailScreen({ route }: Props) {
     const failureStatus = Number(failureType);
     const idempotencyKey = `${delivery.id}-fail-${Date.now()}`;
     setLoading(true);
+    const coords = (await getCurrentCoordinates()) ?? lastCoords;
     try {
       await mobileApi.post(`/deliveries/${delivery.id}/fail`, {
         failureStatus,
         reason: issueReason,
-        latitude: 30.2672,
-        longitude: -97.7431,
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
       });
       setStatus(failureStatus);
+      setIsTrackingGps(false);
       setConfirmFailOpen(false);
       setShowIssueModal(false);
       showToast('Delivery exception logged.', 'warning');
@@ -93,6 +126,7 @@ export function DeliveryDetailScreen({ route }: Props) {
         createdAtUtc: new Date().toISOString(),
       });
       setStatus(failureStatus);
+      setIsTrackingGps(false);
       setConfirmFailOpen(false);
       setShowIssueModal(false);
       showToast('Offline: Failure event queued for sync.', 'warning');
@@ -109,14 +143,15 @@ export function DeliveryDetailScreen({ route }: Props) {
     }
 
     setLoading(true);
+    const coords = (await getCurrentCoordinates()) ?? lastCoords;
     try {
       await mobileApi.post(`/deliveries/${delivery.id}/proof`, {
         recipientName: recipientName.trim(),
         notes: podNotes,
         photoUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
         signatureUrl: 'https://res.cloudinary.com/demo/image/upload/signature_sample.png',
-        latitude: 30.2672,
-        longitude: -97.7431,
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
       });
       await updateStatus(7, 'Delivered');
       setShowPodModal(false);
@@ -161,6 +196,31 @@ export function DeliveryDetailScreen({ route }: Props) {
             onPress={() => showToast(`Dialing ${delivery.customerPhone || '+1-555-0199'}...`, 'info')}
           />
         </View>
+      </Card>
+
+      <Card
+        title="Live GPS Telemetry"
+        subtitle={
+          lastCoords
+            ? `Last broadcast: ${lastCoords.latitude.toFixed(5)}, ${lastCoords.longitude.toFixed(5)}`
+            : 'Share real-time device GPS with dispatchers during active delivery'
+        }
+        headerAction={
+          <Badge
+            label={isTrackingGps ? 'Broadcasting' : 'Paused'}
+            variant={isTrackingGps ? 'success' : 'neutral'}
+            dot
+          />
+        }
+      >
+        <Button
+          title={isTrackingGps ? 'Stop Live GPS Sharing' : 'Start Live GPS Sharing'}
+          variant={isTrackingGps ? 'secondary' : 'outline'}
+          size="sm"
+          fullWidth
+          disabled={status >= 7}
+          onPress={() => setIsTrackingGps((prev) => !prev)}
+        />
       </Card>
 
       <Card title="Delivery Milestones">
