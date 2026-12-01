@@ -2,6 +2,7 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useSelector } from 'react-redux';
+import { getPalette } from '@shared/theme/tokens';
 import type { RootState } from '../store';
 import type { DeliveryDto } from '../types';
 import { LoginScreen } from '../features/auth/LoginScreen';
@@ -20,10 +21,19 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export function AppNavigator() {
   const isAuthenticated = useSelector((s: RootState) => s.auth.isAuthenticated);
+  const isDark = useSelector((s: RootState) => s.theme.isDark);
+  const palette = getPalette(isDark);
 
   return (
     <NavigationContainer>
-      <Stack.Navigator>
+      <Stack.Navigator
+        screenOptions={{
+          headerStyle: { backgroundColor: palette.surface },
+          headerTintColor: palette.text,
+          headerTitleStyle: { fontWeight: '800' },
+          contentStyle: { backgroundColor: palette.bg },
+        }}
+      >
         {!isAuthenticated ? (
           <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
         ) : (

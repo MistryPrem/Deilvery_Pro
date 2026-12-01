@@ -1,21 +1,21 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
-  LayoutDashboard, Package, Truck, MapPin, LogOut, Users, Bell, ChevronRight, BarChart3, Moon, Sun,
+  LayoutDashboard, Package, Truck, MapPin, LogOut, Users, Bell, ChevronRight, BarChart3, Moon, Sun, Menu,
 } from 'lucide-react';
 import type { RootState } from '../store';
 import { logout } from '../store/authSlice';
+import { Badge, Button, ConfirmDialog } from '../components/customs';
 
 export function DashboardLayout() {
   const { user } = useSelector((s: RootState) => s.auth);
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  // Dark mode state
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
-    return localStorage.getItem('dp_theme') === 'dark';
-  });
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => localStorage.getItem('dp_theme') === 'dark');
 
   useEffect(() => {
     if (isDarkMode) {
@@ -27,34 +27,31 @@ export function DashboardLayout() {
     }
   }, [isDarkMode]);
 
-  const toggleTheme = () => setIsDarkMode((prev) => !prev);
-
   const roles = user?.roles ?? [];
   const isAdminOrDispatcher = roles.some((r) => ['SuperAdmin', 'Admin', 'Dispatcher'].includes(r));
   const isDriver = roles.includes('DeliveryDriver');
   const isCustomer = roles.includes('Customer');
+  const primaryRole = roles[0] || 'User';
 
   const handleLogout = () => {
+    setConfirmLogout(false);
     dispatch(logout());
     navigate('/login');
   };
 
-  const primaryRole = roles[0] || 'User';
-
   return (
     <div className="layout">
-      {/* Sidebar */}
-      <aside className="sidebar">
+      <div
+        className={`dp-sidebar-backdrop ${mobileOpen ? 'open' : ''}`}
+        onClick={() => setMobileOpen(false)}
+      />
+
+      <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
         <div className="sidebar-brand">
           <div style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: '9px',
+            width: '34px', height: '34px', borderRadius: '9px',
             background: 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#fff',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff',
             boxShadow: '0 4px 10px rgba(37, 99, 235, 0.3)',
           }}>
             <Truck size={20} />
@@ -63,8 +60,7 @@ export function DashboardLayout() {
         </div>
 
         <div style={{
-          padding: '0 0.5rem 1rem',
-          marginBottom: '0.5rem',
+          padding: '0 0.5rem 1rem', marginBottom: '0.5rem',
           borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
         }}>
           <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b', fontWeight: 700 }}>
@@ -76,7 +72,7 @@ export function DashboardLayout() {
           </div>
         </div>
 
-        <nav style={{ flex: 1 }}>
+        <nav style={{ flex: 1 }} onClick={() => setMobileOpen(false)}>
           <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             <LayoutDashboard size={18} />
             <span>Dashboard</span>
@@ -107,28 +103,14 @@ export function DashboardLayout() {
           )}
         </nav>
 
-        {/* User Card in Sidebar */}
         <div style={{
-          padding: '0.85rem',
-          background: 'rgba(255, 255, 255, 0.04)',
-          borderRadius: '10px',
-          border: '1px solid rgba(255, 255, 255, 0.06)',
-          marginBottom: '0.75rem',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.65rem',
+          padding: '0.85rem', background: 'rgba(255, 255, 255, 0.04)',
+          borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.06)',
+          marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.65rem',
         }}>
           <div style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: '50%',
-            background: '#2563eb',
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontWeight: 700,
-            fontSize: '0.85rem',
+            width: '34px', height: '34px', borderRadius: '50%', background: '#2563eb', color: '#fff',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.85rem',
           }}>
             {user?.fullName?.charAt(0) || 'U'}
           </div>
@@ -136,21 +118,32 @@ export function DashboardLayout() {
             <div style={{ color: '#f8fafc', fontSize: '0.85rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {user?.fullName}
             </div>
-            <div style={{ color: '#94a3b8', fontSize: '0.72rem' }}>
-              {primaryRole}
-            </div>
+            <div style={{ color: '#94a3b8', fontSize: '0.72rem' }}>{primaryRole}</div>
           </div>
         </div>
 
-        <button className="btn btn-secondary" onClick={handleLogout} style={{ width: '100%', justifyContent: 'center', background: '#1e293b', color: '#cbd5e1', borderColor: '#334155' }}>
-          <LogOut size={15} /> Sign Out
-        </button>
+        <Button
+          variant="secondary"
+          fullWidth
+          leftIcon={<LogOut size={15} />}
+          onPress={() => setConfirmLogout(true)}
+          style={{ background: '#1e293b', color: '#cbd5e1', borderColor: '#334155' }}
+        >
+          Sign Out
+        </Button>
       </aside>
 
-      {/* Main Content Area */}
       <div className="main">
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', fontSize: '0.9rem' }}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="dp-mobile-menu-btn"
+              onPress={() => setMobileOpen((o) => !o)}
+              accessibilityLabel="Toggle navigation menu"
+              leftIcon={<Menu size={18} />}
+            />
             <span style={{ color: 'var(--text-muted)' }}>Console</span>
             <ChevronRight size={14} color="#94a3b8" />
             <span style={{ fontWeight: 700, color: 'var(--text)' }}>
@@ -158,55 +151,30 @@ export function DashboardLayout() {
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-            {/* Dark Mode Toggle Button */}
-            <button
-              onClick={toggleTheme}
-              className="btn btn-secondary"
-              style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }}
-              title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onPress={() => setIsDarkMode((prev) => !prev)}
+              leftIcon={isDarkMode ? <Sun size={14} color="#f59e0b" /> : <Moon size={14} />}
             >
-              {isDarkMode ? <Sun size={15} color="#f59e0b" /> : <Moon size={15} color="#64748b" />}
-              <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
-            </button>
+              {isDarkMode ? 'Light' : 'Dark'}
+            </Button>
 
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.35rem 0.75rem',
-              borderRadius: '999px',
-              background: 'var(--surface-subtle)',
-              border: '1px solid var(--border)',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              color: 'var(--text)',
-            }}>
-              <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#16a34a' }} />
-              API Connected
-            </div>
+            <Badge label="API Connected" variant="success" dot />
 
             <button
+              type="button"
               style={{
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                position: 'relative',
-                color: 'var(--text-muted)',
-                display: 'flex',
-                alignItems: 'center',
+                background: 'transparent', border: 'none', cursor: 'pointer',
+                position: 'relative', color: 'var(--text-muted)', display: 'flex', alignItems: 'center',
               }}
               title="Notifications"
             >
               <Bell size={18} />
               <span style={{
-                position: 'absolute',
-                top: '-2px',
-                right: '-2px',
-                width: '6px',
-                height: '6px',
-                borderRadius: '50%',
-                background: '#ef4444',
+                position: 'absolute', top: '-2px', right: '-2px',
+                width: '6px', height: '6px', borderRadius: '50%', background: '#ef4444',
               }} />
             </button>
           </div>
@@ -216,6 +184,16 @@ export function DashboardLayout() {
           <Outlet />
         </main>
       </div>
+
+      <ConfirmDialog
+        visible={confirmLogout}
+        title="Sign Out"
+        message="Are you sure you want to end your current session and sign out of DeliveryPro?"
+        confirmLabel="Sign Out"
+        destructive
+        onConfirm={handleLogout}
+        onCancel={() => setConfirmLogout(false)}
+      />
     </div>
   );
 }

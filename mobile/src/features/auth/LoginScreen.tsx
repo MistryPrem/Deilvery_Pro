@@ -1,31 +1,55 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { getPalette, RADII } from '@shared/theme/tokens';
+import { validators } from '@shared/utils/validators';
 import { mobileApi, saveTokens } from '../../api/client';
 import { setUser } from '../../store/authSlice';
+import { toggleTheme } from '../../store/themeSlice';
+import type { RootState } from '../../store';
 import type { AuthResponse } from '../../types';
+import { Badge, Button, Card, Modal, TextField, useToast } from '../../components/customs';
 
 export function LoginScreen() {
   const [email, setEmail] = useState('driver@deliverypro.dev');
   const [password, setPassword] = useState('Demo@12345!');
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const [showForgot, setShowForgot] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+
+  const isDark = useSelector((s: RootState) => s.theme.isDark);
+  const palette = getPalette(isDark);
   const dispatch = useDispatch();
+  const { showToast } = useToast();
 
   const handleFillDemo = () => {
     setEmail('driver@deliverypro.dev');
     setPassword('Demo@12345!');
     setError('');
+    setEmailError(null);
+    setPasswordError(null);
   };
 
   const handleLogin = async () => {
     setError('');
-    if (!email.includes('@') || password.length < 6) {
-      setError('Please provide a valid email and password.');
-      return;
-    }
+    const eErr = validators.compose(validators.required('Email'), validators.email)(email);
+    const pErr = validators.compose(validators.required('Password'), validators.minLength(6, 'Password'))(password);
+    setEmailError(eErr);
+    setPasswordError(pErr);
+    if (eErr || pErr) return;
 
     setLoading(true);
     try {
@@ -36,6 +60,7 @@ export function LoginScreen() {
       }
       await saveTokens(data.accessToken, data.refreshToken);
       dispatch(setUser(data.user));
+      showToast(`Signed in as ${data.user.fullName}`, 'success');
     } catch {
       setError('Login failed. Check driver credentials or server connectivity.');
     } finally {
@@ -43,126 +68,164 @@ export function LoginScreen() {
     }
   };
 
+  const handleForgotSubmit = async () => {
+    if (validators.email(forgotEmail)) {
+      showToast('Please enter a valid email address.', 'warning');
+      return;
+    }
+    setForgotLoading(true);
+    try {
+      await mobileApi.post('/auth/forgot-password', { email: forgotEmail });
+      showToast('Reset instructions queued for your email.', 'success');
+      setShowForgot(false);
+      setForgotEmail('');
+    } catch {
+      showToast('Could not reach server for password reset.', 'error');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.keyboardContainer}
+      style={[styles.keyboardContainer, { backgroundColor: palette.sidebarBg }]}
     >
       <ScrollView contentContainerStyle={styles.scrollContainer} bounces={false}>
-        {/* Hero Branding Header */}
+        <View style={styles.topRow}>
+          <TouchableOpacity
+            onPress={() => dispatch(toggleTheme())}
+            style={styles.themeChip}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.themeChipText}>{isDark ? '☀️ Light' : '🌙 Dark'}</Text>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.heroSection}>
-          <View style={styles.badgePill}>
-            <Text style={styles.badgeText}>DRIVER FLEET PORTAL</Text>
-          </View>
+          <Badge label="DRIVER FLEET PORTAL" variant="info" />
           <Text style={styles.brandTitle}>DeliveryPro</Text>
           <Text style={styles.brandSubtitle}>
             Mobile driver console for route execution, barcode scanning, and proof of delivery.
           </Text>
         </View>
 
-        {/* Form Card */}
-        <View style={styles.formCard}>
-          <Text style={styles.formTitle}>Driver Sign In</Text>
+        <Card style={styles.formCard}>
+          <Text style={[styles.formTitle, { color: palette.text }]}>Driver Sign In</Text>
 
-          {/* Quick Demo Fill Button */}
-          <TouchableOpacity style={styles.demoFillBtn} onPress={handleFillDemo} activeOpacity={0.7}>
-            <Text style={styles.demoFillText}>⚡ Tap to Fill Demo Driver Account</Text>
+          <Button
+            title="⚡ Tap to Fill Demo Driver Account"
+            variant="outline"
+            size="sm"
+            fullWidth
+            onPress={handleFillDemo}
+            style={{ marginBottom: 16 }}
+          />
+
+          <TextField
+            label="Driver Email"
+            required
+            placeholder="driver@deliverypro.dev"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            value={email}
+            onChangeText={(v) => { setEmail(v); setEmailError(null); }}
+            error={emailError}
+            clearable
+          />
+
+          <TextField
+            label="Password"
+            required
+            secureTextEntry
+            placeholder="Enter password"
+            value={password}
+            onChangeText={(v) => { setPassword(v); setPasswordError(null); }}
+            error={passwordError}
+          />
+
+          <TouchableOpacity onPress={() => setShowForgot(true)} style={styles.forgotLink}>
+            <Text style={{ color: palette.primary, fontSize: 13, fontWeight: '700' }}>
+              Forgot password?
+            </Text>
           </TouchableOpacity>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>DRIVER EMAIL</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="driver@deliverypro.dev"
-              placeholderTextColor="#94a3b8"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>PASSWORD</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="••••••••••••"
-              placeholderTextColor="#94a3b8"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-            />
-          </View>
-
           {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
+            <View style={[styles.errorBox, { backgroundColor: palette.dangerSubtle, borderColor: palette.danger }]}>
+              <Text style={[styles.errorText, { color: palette.danger }]}>{error}</Text>
             </View>
           ) : null}
 
-          <TouchableOpacity
-            style={[styles.loginBtn, loading && styles.loginBtnDisabled]}
+          <Button
+            title="Sign In to Workstation"
+            variant="primary"
+            size="lg"
+            fullWidth
+            loading={loading}
             onPress={handleLogin}
-            disabled={loading}
-            activeOpacity={0.8}
-          >
-            {loading ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <Text style={styles.loginBtnText}>Sign In to Workstation</Text>
-            )}
-          </TouchableOpacity>
+          />
 
-          <Text style={styles.securityFootnote}>
+          <Text style={[styles.securityFootnote, { color: palette.textMuted }]}>
             Encrypted Keychain storage • Offline sync ready
           </Text>
-        </View>
+        </Card>
       </ScrollView>
+
+      <Modal
+        visible={showForgot}
+        onClose={() => setShowForgot(false)}
+        title="Reset Password"
+        subtitle="Enter your registered driver email to receive reset instructions."
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button title="Cancel" variant="secondary" fullWidth onPress={() => setShowForgot(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Send Link" variant="primary" fullWidth loading={forgotLoading} onPress={handleForgotSubmit} />
+            </View>
+          </View>
+        }
+      >
+        <TextField
+          label="Driver Email"
+          required
+          keyboardType="email-address"
+          autoCapitalize="none"
+          placeholder="driver@deliverypro.dev"
+          value={forgotEmail}
+          onChangeText={setForgotEmail}
+        />
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardContainer: { flex: 1, backgroundColor: '#0f172a' },
+  keyboardContainer: { flex: 1 },
   scrollContainer: { flexGrow: 1, justifyContent: 'center', padding: 20 },
-  heroSection: { alignItems: 'center', marginBottom: 24 },
-  badgePill: {
-    paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)', marginBottom: 8,
+  topRow: { alignItems: 'flex-end', marginBottom: 8 },
+  themeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
-  badgeText: { color: '#60a5fa', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  brandTitle: { fontSize: 32, fontWeight: '800', color: '#f8fafc', letterSpacing: -0.5 },
+  themeChipText: { color: '#f8fafc', fontSize: 12, fontWeight: '700' },
+  heroSection: { alignItems: 'center', marginBottom: 22 },
+  brandTitle: { fontSize: 32, fontWeight: '800', color: '#f8fafc', letterSpacing: -0.5, marginTop: 8 },
   brandSubtitle: {
-    fontSize: 13, color: '#94a3b8', textAlign: 'center', maxWidth: 300, marginTop: 6, lineHeight: 18,
+    fontSize: 13,
+    color: '#94a3b8',
+    textAlign: 'center',
+    maxWidth: 300,
+    marginTop: 6,
+    lineHeight: 18,
   },
-  formCard: {
-    backgroundColor: '#ffffff', borderRadius: 20, padding: 24,
-    shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 16, elevation: 5,
-  },
-  formTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 16 },
-  demoFillBtn: {
-    backgroundColor: '#f0fdf4', borderWidth: 1, borderColor: '#bbf7d0',
-    paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, marginBottom: 18, alignItems: 'center',
-  },
-  demoFillText: { color: '#166534', fontSize: 12, fontWeight: '700' },
-  inputGroup: { marginBottom: 14 },
-  inputLabel: { fontSize: 11, fontWeight: '700', color: '#64748b', letterSpacing: 0.5, marginBottom: 6 },
-  input: {
-    backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10,
-    paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: '#0f172a',
-  },
-  errorBox: {
-    backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', borderRadius: 8,
-    padding: 10, marginBottom: 14,
-  },
-  errorText: { color: '#b91c1c', fontSize: 12, fontWeight: '600' },
-  loginBtn: {
-    backgroundColor: '#2563eb', paddingVertical: 15, borderRadius: 12, alignItems: 'center',
-    shadowColor: '#2563eb', shadowOpacity: 0.3, shadowRadius: 8, elevation: 3, marginTop: 4,
-  },
-  loginBtnDisabled: { opacity: 0.7 },
-  loginBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
-  securityFootnote: {
-    textAlign: 'center', fontSize: 11, color: '#94a3b8', marginTop: 16, fontWeight: '500',
-  },
+  formCard: { borderRadius: RADII.xl, padding: 20 },
+  formTitle: { fontSize: 19, fontWeight: '800', marginBottom: 14 },
+  forgotLink: { alignSelf: 'flex-end', marginTop: -4, marginBottom: 14 },
+  errorBox: { borderWidth: 1, borderRadius: RADII.sm, padding: 10, marginBottom: 14 },
+  errorText: { fontSize: 12, fontWeight: '600' },
+  securityFootnote: { textAlign: 'center', fontSize: 11, marginTop: 16, fontWeight: '500' },
 });

@@ -1,9 +1,11 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import {
-  MapPin, Navigation, Truck, User, X, Plus,
-} from 'lucide-react';
+import { MapPin, Navigation, Truck, User, Plus } from 'lucide-react';
+import { combineDateAndTimeToIsoUtc } from '@shared/utils/dateUtils';
 import { apiClient } from '../api/client';
 import { createTrackingConnection } from '../services/signalrService';
+import {
+  Badge, Button, Card, DateTimePicker, EmptyState, Modal, SelectField, TextField, useToast,
+} from '../components/customs';
 import type { DeliveryDto, DriverDto, DriverLocationDto, OrderDto, PagedResult, VehicleDto } from '../types';
 
 export function DeliveriesAndTrackingPage() {
@@ -18,13 +20,16 @@ export function DeliveriesAndTrackingPage() {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedDelivery, setSelectedDelivery] = useState<DeliveryDto | null>(null);
 
-  // Assignment form states
   const [orderId, setOrderId] = useState('');
   const [driverId, setDriverId] = useState('');
   const [vehicleId, setVehicleId] = useState('');
+  const [scheduledDate, setScheduledDate] = useState<Date | null>(() => new Date());
+  const [scheduledTime, setScheduledTime] = useState('10:00');
   const [instructions, setInstructions] = useState('');
   const [assignError, setAssignError] = useState('');
   const [assigning, setAssigning] = useState(false);
+
+  const { showToast } = useToast();
 
   const loadData = () => {
     const params: Record<string, string | number> = { page: 1, pageSize: 50 };
@@ -77,9 +82,21 @@ export function DeliveriesAndTrackingPage() {
   const handleAssign = async (e: FormEvent) => {
     e.preventDefault();
     setAssignError('');
+    if (!orderId || !driverId || !vehicleId) {
+      setAssignError('Please select an order, driver, and available vehicle.');
+      return;
+    }
+
     setAssigning(true);
     try {
-      await apiClient.post('/deliveries/assign', { orderId, driverId, vehicleId, instructions });
+      await apiClient.post('/deliveries/assign', {
+        orderId,
+        driverId,
+        vehicleId,
+        scheduledDateUtc: scheduledDate ? combineDateAndTimeToIsoUtc(scheduledDate, scheduledTime) : undefined,
+        instructions,
+      });
+      showToast('Delivery assigned and driver notified.', 'success');
       setShowAssignModal(false);
       setInstructions('');
       loadData();
@@ -93,14 +110,14 @@ export function DeliveriesAndTrackingPage() {
 
   const getStatusBadge = (st: number) => {
     switch (st) {
-      case 1: return <span className="badge badge-info">Assigned</span>;
-      case 2: return <span className="badge badge-info">Accepted</span>;
-      case 3: return <span className="badge badge-warning">Reached Pickup</span>;
-      case 4: return <span className="badge badge-warning">Picked Up</span>;
-      case 5: return <span className="badge badge-warning">In Transit</span>;
-      case 6: return <span className="badge badge-warning">Reached Destination</span>;
-      case 7: return <span className="badge badge-success">Delivered</span>;
-      default: return <span className="badge badge-danger">Failed / Return</span>;
+      case 1: return <Badge label="Assigned" variant="info" dot />;
+      case 2: return <Badge label="Accepted" variant="info" dot />;
+      case 3: return <Badge label="Reached Pickup" variant="warning" dot />;
+      case 4: return <Badge label="Picked Up" variant="warning" dot />;
+      case 5: return <Badge label="In Transit" variant="warning" dot />;
+      case 6: return <Badge label="Reached Destination" variant="warning" dot />;
+      case 7: return <Badge label="Delivered" variant="success" dot />;
+      default: return <Badge label="Failed / Return" variant="danger" dot />;
     }
   };
 
@@ -108,7 +125,6 @@ export function DeliveriesAndTrackingPage() {
 
   return (
     <div style={{ display: 'grid', gap: '1.25rem' }}>
-      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.02em' }}>
@@ -118,27 +134,19 @@ export function DeliveriesAndTrackingPage() {
             Real-time driver location updates, active assignments, and delivery execution
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.35rem 0.75rem',
-            borderRadius: '999px', background: signalrStatus.includes('Live') ? '#dcfce7' : '#f1f5f9',
-            fontSize: '0.8rem', fontWeight: 700, color: signalrStatus.includes('Live') ? '#166534' : '#475569',
-          }}>
-            <span style={{
-              width: '8px', height: '8px', borderRadius: '50%',
-              background: signalrStatus.includes('Live') ? '#16a34a' : '#94a3b8',
-              boxShadow: signalrStatus.includes('Live') ? '0 0 0 3px rgba(22, 163, 74, 0.25)' : 'none',
-            }} />
-            SignalR: {signalrStatus}
-          </div>
-          <button className="btn btn-primary" onClick={() => setShowAssignModal(true)}>
-            <Plus size={16} /> Assign Delivery
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <Badge
+            label={`SignalR: ${signalrStatus}`}
+            variant={signalrStatus.includes('Live') ? 'success' : 'neutral'}
+            dot
+          />
+          <Button leftIcon={<Plus size={16} />} onPress={() => setShowAssignModal(true)}>
+            Assign Delivery
+          </Button>
         </div>
       </div>
 
-      {/* Live Map / Telemetry Hub Card */}
-      <div className="card" style={{ padding: '1.5rem', background: '#0f172a', color: '#ffffff' }}>
+      <Card style={{ padding: '1.5rem', background: '#0f172a', color: '#ffffff', borderColor: '#1e293b' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
             <Navigation size={20} color="#60a5fa" />
@@ -146,27 +154,22 @@ export function DeliveriesAndTrackingPage() {
               Live Driver Coordinates Stream
             </h2>
           </div>
-          <span style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem', borderRadius: '6px', background: 'rgba(255, 255, 255, 0.1)', color: '#cbd5e1' }}>
-            {Object.keys(locations).length} Active GPS Transmitters
-          </span>
+          <Badge label={`${Object.keys(locations).length} Active Transmitters`} variant="info" />
         </div>
 
         {!mapKey && (
           <div style={{ padding: '0.75rem 1rem', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.1)', fontSize: '0.8rem', color: '#94a3b8', marginBottom: '1rem' }}>
-            MapTiler API key not configured in environment — streaming live coordinate radar feed with real-time timestamps.
+            MapTiler API key not configured — streaming live coordinate radar feed with real-time timestamps.
           </div>
         )}
 
         {Object.values(locations).length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '2rem 1rem', color: '#94a3b8' }}>
+          <div style={{ textAlign: 'center', padding: '1.75rem 1rem', color: '#94a3b8' }}>
             <MapPin size={32} color="#475569" style={{ margin: '0 auto 0.5rem' }} />
             <p style={{ fontWeight: 600, fontSize: '0.9rem' }}>Awaiting driver GPS transmission events...</p>
-            <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-              When a driver starts navigation in the DeliveryPro Mobile app, live coordinates broadcast here via SignalR.
-            </p>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
             {Object.values(locations).map((l) => (
               <div key={l.driverId} style={{
                 background: 'rgba(255, 255, 255, 0.05)', borderRadius: '10px', padding: '0.85rem 1rem',
@@ -188,257 +191,215 @@ export function DeliveriesAndTrackingPage() {
             ))}
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Filter Tabs */}
-      <div className="card" style={{ padding: '0.85rem 1rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-        {[
-          { label: 'All Deliveries', val: null },
-          { label: 'Assigned', val: 1 },
-          { label: 'In Transit', val: 5 },
-          { label: 'Delivered', val: 7 },
-        ].map((tab) => (
-          <button
-            key={tab.label}
-            type="button"
-            onClick={() => setStatusFilter(tab.val)}
-            style={{
-              padding: '0.35rem 0.75rem',
-              borderRadius: '6px',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              border: '1px solid',
-              borderColor: statusFilter === tab.val ? '#2563eb' : '#e2e8f0',
-              background: statusFilter === tab.val ? '#eff6ff' : '#ffffff',
-              color: statusFilter === tab.val ? '#1d4ed8' : '#475569',
-              cursor: 'pointer',
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <Card style={{ padding: '0.85rem 1rem' }}>
+        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+          {[
+            { label: 'All Deliveries', val: null },
+            { label: 'Assigned', val: 1 },
+            { label: 'In Transit', val: 5 },
+            { label: 'Delivered', val: 7 },
+          ].map((tab) => (
+            <Button
+              key={tab.label}
+              size="sm"
+              variant={statusFilter === tab.val ? 'primary' : 'secondary'}
+              onPress={() => setStatusFilter(tab.val)}
+            >
+              {tab.label}
+            </Button>
+          ))}
+        </div>
+      </Card>
 
-      {/* Deliveries Table */}
-      <div className="card table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Order Number</th>
-              <th>Customer</th>
-              <th>Assigned Driver</th>
-              <th>Vehicle</th>
-              <th>Destination Address</th>
-              <th>Status</th>
-              <th style={{ textAlign: 'right' }}>Inspection</th>
-            </tr>
-          </thead>
-          <tbody>
-            {deliveries.length === 0 ? (
+      <Card className="table-wrap">
+        {deliveries.length === 0 ? (
+          <EmptyState
+            title="No Deliveries Found"
+            description="No deliveries match the selected status filter."
+            action={<Button onPress={() => setShowAssignModal(true)}>Assign New Delivery</Button>}
+          />
+        ) : (
+          <table>
+            <thead>
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-                  No deliveries found matching current filter.
-                </td>
+                <th>Order Number</th>
+                <th>Customer</th>
+                <th>Assigned Driver</th>
+                <th>Vehicle</th>
+                <th>Destination Address</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Inspection</th>
               </tr>
-            ) : deliveries.map((d) => (
-              <tr key={d.id}>
-                <td style={{ fontWeight: 700 }}>{d.orderNumber}</td>
-                <td>{d.customerName}</td>
-                <td>
-                  {d.driverName ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <User size={14} color="#2563eb" />
-                      <span>{d.driverName}</span>
-                    </div>
-                  ) : (
-                    <span style={{ color: '#94a3b8' }}>Unassigned</span>
-                  )}
-                </td>
-                <td>
-                  {d.vehicleRegistration ? (
-                    <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', fontWeight: 600, padding: '0.2rem 0.4rem', background: '#f1f5f9', borderRadius: '4px' }}>
-                      {d.vehicleRegistration}
-                    </span>
-                  ) : '-'}
-                </td>
-                <td style={{ maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {d.deliveryAddress}
-                </td>
-                <td>{getStatusBadge(d.status)}</td>
-                <td style={{ textAlign: 'right' }}>
-                  <button
-                    className="btn btn-secondary"
-                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                    onClick={() => setSelectedDelivery(d)}
-                  >
-                    View Timeline
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Delivery Inspection Timeline Modal */}
-      {selectedDelivery && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(3px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem',
-        }}>
-          <div className="card" style={{ width: '100%', maxWidth: '580px', padding: '1.75rem', position: 'relative' }}>
-            <button
-              onClick={() => setSelectedDelivery(null)}
-              style={{ position: 'absolute', right: '1.25rem', top: '1.25rem', background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
-            >
-              <X size={20} />
-            </button>
-
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '0.25rem' }}>
-              Delivery Timeline & Status
-            </h2>
-            <p style={{ fontSize: '0.825rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-              {selectedDelivery.orderNumber} • Tracking: {selectedDelivery.trackingNumber}
-            </p>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', padding: '1rem', background: '#f8fafc', borderRadius: '10px', marginBottom: '1.25rem' }}>
-              <div>
-                <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>Driver</span>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>{selectedDelivery.driverName || 'Unassigned'}</div>
-              </div>
-              <div>
-                <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>Vehicle</span>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>{selectedDelivery.vehicleRegistration || 'None'}</div>
-              </div>
-            </div>
-
-            {/* Stepper */}
-            <div style={{ marginBottom: '1.5rem' }}>
-              <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: '#475569', fontWeight: 700, display: 'block', marginBottom: '0.75rem' }}>
-                Delivery Workflow Milestones:
-              </span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                {[
-                  { step: 1, label: 'Assigned' },
-                  { step: 2, label: 'Accepted by Driver' },
-                  { step: 3, label: 'Reached Pickup Location' },
-                  { step: 4, label: 'Packages Picked Up' },
-                  { step: 5, label: 'In Transit' },
-                  { step: 6, label: 'Reached Destination' },
-                  { step: 7, label: 'Delivered (Proof Captured)' },
-                ].map((item) => {
-                  const isDone = selectedDelivery.status >= item.step;
-                  const isCurrent = selectedDelivery.status === item.step;
-                  return (
-                    <div key={item.step} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <div style={{
-                        width: '22px', height: '22px', borderRadius: '50%',
-                        background: isDone ? '#16a34a' : '#e2e8f0', color: isDone ? '#fff' : '#64748b',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700,
-                      }}>
-                        {isDone ? '✓' : item.step}
+            </thead>
+            <tbody>
+              {deliveries.map((d) => (
+                <tr key={d.id}>
+                  <td style={{ fontWeight: 700 }}>{d.orderNumber}</td>
+                  <td>{d.customerName}</td>
+                  <td>
+                    {d.driverName ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <User size={14} color="var(--primary)" />
+                        <span>{d.driverName}</span>
                       </div>
-                      <span style={{
-                        fontSize: '0.85rem',
-                        fontWeight: isCurrent ? 700 : 500,
-                        color: isCurrent ? '#1d4ed8' : isDone ? '#0f172a' : '#94a3b8',
-                      }}>
-                        {item.label} {isCurrent && '(Current Phase)'}
+                    ) : (
+                      <span style={{ color: 'var(--text-muted)' }}>Unassigned</span>
+                    )}
+                  </td>
+                  <td>
+                    {d.vehicleRegistration ? (
+                      <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', fontWeight: 600, padding: '0.2rem 0.4rem', background: 'var(--surface-subtle)', borderRadius: '4px' }}>
+                        {d.vehicleRegistration}
                       </span>
-                    </div>
-                  );
-                })}
+                    ) : '-'}
+                  </td>
+                  <td style={{ maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {d.deliveryAddress}
+                  </td>
+                  <td>{getStatusBadge(d.status)}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <Button size="sm" variant="secondary" onPress={() => setSelectedDelivery(d)}>
+                      View Timeline
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
+      <Modal
+        visible={Boolean(selectedDelivery)}
+        onClose={() => setSelectedDelivery(null)}
+        title="Delivery Timeline & Status"
+        subtitle={selectedDelivery ? `${selectedDelivery.orderNumber} • Tracking: ${selectedDelivery.trackingNumber}` : undefined}
+        footer={<Button variant="secondary" fullWidth onPress={() => setSelectedDelivery(null)}>Close Timeline</Button>}
+      >
+        {selectedDelivery && (
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', padding: '1rem', background: 'var(--surface-subtle)', borderRadius: '10px', marginBottom: '1.25rem' }}>
+              <div>
+                <span className="card-title">Driver</span>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, marginTop: '0.2rem' }}>{selectedDelivery.driverName || 'Unassigned'}</div>
+              </div>
+              <div>
+                <span className="card-title">Vehicle</span>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, marginTop: '0.2rem' }}>{selectedDelivery.vehicleRegistration || 'None'}</div>
               </div>
             </div>
 
-            <button className="btn btn-secondary" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setSelectedDelivery(null)}>
-              Close Timeline
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {[
+                { step: 1, label: 'Assigned' },
+                { step: 2, label: 'Accepted by Driver' },
+                { step: 3, label: 'Reached Pickup Location' },
+                { step: 4, label: 'Packages Picked Up' },
+                { step: 5, label: 'In Transit' },
+                { step: 6, label: 'Reached Destination' },
+                { step: 7, label: 'Delivered (Proof Captured)' },
+              ].map((item) => {
+                const isDone = selectedDelivery.status >= item.step;
+                const isCurrent = selectedDelivery.status === item.step;
+                return (
+                  <div key={item.step} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{
+                      width: '22px', height: '22px', borderRadius: '50%',
+                      background: isDone ? 'var(--success)' : 'var(--surface-subtle)',
+                      color: isDone ? '#fff' : 'var(--text-muted)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700,
+                    }}>
+                      {isDone ? '✓' : item.step}
+                    </div>
+                    <span style={{
+                      fontSize: '0.85rem',
+                      fontWeight: isCurrent ? 700 : 500,
+                      color: isCurrent ? 'var(--primary)' : isDone ? 'var(--text)' : 'var(--text-muted)',
+                    }}>
+                      {item.label} {isCurrent && '(Current Phase)'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
-      {/* Assignment Modal */}
-      {showAssignModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(3px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem',
-        }}>
-          <div className="card" style={{ width: '100%', maxWidth: '600px', padding: '1.75rem', position: 'relative' }}>
-            <button
-              onClick={() => setShowAssignModal(false)}
-              style={{ position: 'absolute', right: '1.25rem', top: '1.25rem', background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
-            >
-              <X size={20} />
-            </button>
+      <Modal
+        visible={showAssignModal}
+        onClose={() => setShowAssignModal(false)}
+        title="Assign Delivery Route"
+        subtitle="Pair an active order with an available driver, vehicle, and scheduled dispatch time."
+        maxWidth="600px"
+      >
+        <form onSubmit={handleAssign}>
+          <SelectField
+            label="Order to Dispatch"
+            required
+            searchable
+            value={orderId}
+            onChange={setOrderId}
+            options={orders.map((o) => ({
+              label: `${o.orderNumber} — ${o.customerName}`,
+              subtitle: o.deliveryAddress,
+              value: o.id,
+            }))}
+          />
 
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '0.25rem' }}>Assign Delivery Route</h2>
-            <p style={{ fontSize: '0.825rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-              Pair an active order with an available delivery driver and suitable fleet vehicle.
-            </p>
-
-            <form onSubmit={handleAssign}>
-              <div className="form-group">
-                <label className="form-label">Order to Dispatch</label>
-                <select className="input" value={orderId} onChange={(e) => setOrderId(e.target.value)} required>
-                  {orders.map((o) => (
-                    <option key={o.id} value={o.id}>{o.orderNumber} — {o.customerName} ({o.deliveryAddress})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Assign Driver</label>
-                  <select className="input" value={driverId} onChange={(e) => setDriverId(e.target.value)} required>
-                    {drivers.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.fullName} {d.isAvailable ? '(Available)' : '(On Route)'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Assign Vehicle</label>
-                  <select className="input" value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} required>
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.registrationNumber} ({v.vehicleType} — {v.capacityKg}kg)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Driver Instructions & Dispatch Notes</label>
-                <input
-                  className="input"
-                  value={instructions}
-                  onChange={(e) => setInstructions(e.target.value)}
-                  placeholder="e.g. Call recipient upon arrival at loading dock"
-                />
-              </div>
-
-              {assignError && (
-                <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', fontSize: '0.825rem', marginBottom: '1rem' }}>
-                  {assignError}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAssignModal(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={assigning}>
-                  {assigning ? 'Dispatching...' : 'Confirm Assignment'}
-                </button>
-              </div>
-            </form>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+            <SelectField
+              label="Assign Driver"
+              required
+              searchable
+              value={driverId}
+              onChange={setDriverId}
+              options={drivers.map((d) => ({
+                label: d.fullName,
+                subtitle: d.isAvailable ? 'Available' : 'On Route',
+                value: d.id,
+              }))}
+            />
+            <SelectField
+              label="Assign Vehicle"
+              required
+              value={vehicleId}
+              onChange={setVehicleId}
+              options={vehicles.map((v) => ({
+                label: v.registrationNumber,
+                subtitle: `${v.vehicleType} — ${v.capacityKg}kg`,
+                value: v.id,
+              }))}
+            />
           </div>
-        </div>
-      )}
+
+          <DateTimePicker
+            label="Scheduled Dispatch Date & Time"
+            dateValue={scheduledDate}
+            timeValue={scheduledTime}
+            onDateChange={setScheduledDate}
+            onTimeChange={setScheduledTime}
+            minDate={new Date()}
+          />
+
+          <TextField
+            label="Driver Instructions"
+            value={instructions}
+            onChangeText={setInstructions}
+            placeholder="e.g. Call recipient upon arrival at loading dock"
+            multiline
+          />
+
+          {assignError && <p className="error-text" style={{ marginBottom: '0.85rem' }}>{assignError}</p>}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <Button variant="secondary" onPress={() => setShowAssignModal(false)}>Cancel</Button>
+            <Button type="submit" loading={assigning}>Confirm Assignment</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

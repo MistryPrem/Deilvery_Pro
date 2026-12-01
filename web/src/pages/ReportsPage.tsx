@@ -4,11 +4,13 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell,
 } from 'recharts';
 import { apiClient } from '../api/client';
+import { Button, Card, useToast } from '../components/customs';
 import type { DashboardReportDto, DeliveryDto, PagedResult } from '../types';
 
 export function ReportsPage() {
   const [report, setReport] = useState<DashboardReportDto | null>(null);
   const [deliveries, setDeliveries] = useState<DeliveryDto[]>([]);
+  const { showToast } = useToast();
 
   useEffect(() => {
     Promise.all([
@@ -19,12 +21,14 @@ export function ReportsPage() {
         setReport(repRes.data);
         setDeliveries(delRes.data.items);
       })
-      .catch(() => {})
-      .finally(() => {});
+      .catch(() => {});
   }, []);
 
   const handleExportCSV = () => {
-    if (deliveries.length === 0) return;
+    if (deliveries.length === 0) {
+      showToast('No delivery records available to export.', 'warning');
+      return;
+    }
     const headers = ['Order Number', 'Tracking Number', 'Customer', 'Driver', 'Vehicle', 'Delivery Address', 'Status'];
     const rows = deliveries.map((d) => [
       d.orderNumber,
@@ -44,6 +48,7 @@ export function ReportsPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    showToast('CSV report downloaded.', 'success');
   };
 
   const completed = report?.completedDeliveries ?? 0;
@@ -51,7 +56,7 @@ export function ReportsPage() {
   const failed = report?.failedDeliveries ?? 0;
   const pending = report?.pendingDeliveries ?? 0;
   const total = (report?.totalOrders ?? 0) || 1;
-  const successRate = total > 0 ? (((completed) / Math.max(1, completed + failed)) * 100).toFixed(1) : '100.0';
+  const successRate = total > 0 ? ((completed / Math.max(1, completed + failed)) * 100).toFixed(1) : '100.0';
 
   const pieData = [
     { name: 'Completed', value: completed, color: '#16a34a' },
@@ -72,7 +77,6 @@ export function ReportsPage() {
 
   return (
     <div style={{ display: 'grid', gap: '1.25rem' }}>
-      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.02em' }}>
@@ -82,83 +86,63 @@ export function ReportsPage() {
             Comprehensive logistics performance auditing, SLA compliance, and data exports
           </p>
         </div>
-        <button className="btn btn-primary" onClick={handleExportCSV}>
-          <Download size={16} /> Export Delivery CSV
-        </button>
+        <Button leftIcon={<Download size={16} />} onPress={handleExportCSV}>
+          Export Delivery CSV
+        </Button>
       </div>
 
-      {/* KPI Row */}
       <div className="grid-cards">
-        <div className="card">
+        <Card>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="card-title">Success Rate</span>
-            <CheckCircle size={18} color="#16a34a" />
+            <CheckCircle size={18} color="var(--success)" />
           </div>
-          <div className="card-value" style={{ color: '#16a34a' }}>{successRate}%</div>
+          <div className="card-value" style={{ color: 'var(--success)' }}>{successRate}%</div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
             On-time SLA target: 95.0%
           </div>
-        </div>
+        </Card>
 
-        <div className="card">
+        <Card>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="card-title">Completed Orders</span>
-            <TrendingUp size={18} color="#2563eb" />
+            <TrendingUp size={18} color="var(--primary)" />
           </div>
           <div className="card-value">{completed}</div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
             Fulfilled with Proof of Delivery
           </div>
-        </div>
+        </Card>
 
-        <div className="card">
+        <Card>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="card-title">Exceptions & Returns</span>
-            <AlertTriangle size={18} color="#dc2626" />
+            <AlertTriangle size={18} color="var(--danger)" />
           </div>
-          <div className="card-value" style={{ color: '#dc2626' }}>{failed}</div>
+          <div className="card-value" style={{ color: 'var(--danger)' }}>{failed}</div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
             Customer unavailable or damaged
           </div>
-        </div>
+        </Card>
       </div>
 
-      {/* Charts Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
-        {/* Weekly Trend Bar Chart */}
-        <div className="card">
-          <h2 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-            Weekly Fulfillment Cadence
-          </h2>
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-            Delivered vs. failed parcel volume over the last 7 days
-          </p>
-
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem' }}>
+        <Card title="Weekly Fulfillment Cadence" subtitle="Delivered vs. failed parcel volume over the last 7 days">
           <div style={{ width: '100%', height: 260 }}>
             <ResponsiveContainer>
               <BarChart data={weeklyTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="day" stroke="var(--text-muted)" fontSize={12} tickLine={false} />
                 <YAxis allowDecimals={false} stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                <Tooltip
-                  contentStyle={{ background: '#0f172a', borderRadius: '8px', color: '#fff', border: 'none', fontSize: '12px' }}
-                />
+                <Tooltip contentStyle={{ background: '#0f172a', borderRadius: '8px', color: '#fff', border: 'none', fontSize: '12px' }} />
                 <Bar dataKey="delivered" fill="#2563eb" name="Delivered" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="failed" fill="#ef4444" name="Failed" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </Card>
 
-        {/* Fulfillment Distribution Pie */}
-        <div className="card">
-          <h2 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-            Delivery State Allocation
-          </h2>
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-            Proportion of active shipments by current milestone
-          </p>
-
+        <Card title="Delivery State Allocation" subtitle="Proportion of active shipments by current milestone">
           <div style={{ width: '100%', height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <ResponsiveContainer>
               <PieChart>
@@ -167,13 +151,11 @@ export function ReportsPage() {
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip
-                  contentStyle={{ background: '#0f172a', borderRadius: '8px', color: '#fff', border: 'none', fontSize: '12px' }}
-                />
+                <Tooltip contentStyle={{ background: '#0f172a', borderRadius: '8px', color: '#fff', border: 'none', fontSize: '12px' }} />
               </PieChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   );
