@@ -1,6 +1,6 @@
 namespace DeliveryPro.Domain.Enums;
 
-public enum UserRole
+public enum SystemRole
 {
     SuperAdmin = 1,
     Admin = 2,

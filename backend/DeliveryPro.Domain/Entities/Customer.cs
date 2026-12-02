@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using DeliveryPro.Domain.Common;
 using DeliveryPro.Domain.Enums;
 
@@ -49,6 +50,8 @@ public class Order : BaseEntity
     public DateTime ExpectedDeliveryDateUtc { get; set; }
     public decimal TotalAmount { get; set; }
     public string? SpecialInstructions { get; set; }
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
     public ICollection<Package> Packages { get; set; } = new List<Package>();

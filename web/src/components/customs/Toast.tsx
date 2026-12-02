@@ -33,9 +33,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="dp-toast-stack" aria-live="polite">
+      <div className="dp-toast-stack">
         {toasts.map((t) => (
-          <div key={t.id} className={`dp-toast dp-toast-${t.variant}`}>
+          <div
+            key={t.id}
+            role={t.variant === 'error' ? 'alert' : 'status'}
+            aria-live={t.variant === 'error' ? 'assertive' : 'polite'}
+            className={`dp-toast dp-toast-${t.variant}`}
+          >
             {iconFor(t.variant)}
             <div style={{ flex: 1 }}>
               {t.title && <div className="dp-toast-title">{t.title}</div>}

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using DeliveryPro.Domain.Common;
 using DeliveryPro.Domain.Enums;
 
@@ -13,6 +14,8 @@ public class Driver : BaseEntity
     public bool IsActive { get; set; } = true;
     public Guid? AssignedVehicleId { get; set; }
     public Vehicle? AssignedVehicle { get; set; }
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 
     public ICollection<DeliveryAssignment> Assignments { get; set; } = new List<DeliveryAssignment>();
     public ICollection<DriverLocation> Locations { get; set; } = new List<DriverLocation>();
@@ -27,6 +30,8 @@ public class Vehicle : BaseEntity
     public decimal CapacityKg { get; set; }
     public VehicleStatus Status { get; set; } = VehicleStatus.Available;
     public bool IsActive { get; set; } = true;
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 
     public ICollection<Driver> AssignedDrivers { get; set; } = new List<Driver>();
 }

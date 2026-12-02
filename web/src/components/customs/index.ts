@@ -13,3 +13,4 @@ export { ToastProvider, useToast } from './Toast';
 export { EmptyState } from './EmptyState';
 export { Skeleton } from './Skeleton';
 export { LiveTrackingMap } from './LiveTrackingMap';
+export { ErrorBoundary } from './ErrorBoundary';

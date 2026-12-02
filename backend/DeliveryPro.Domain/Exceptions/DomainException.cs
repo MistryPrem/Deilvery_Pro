@@ -12,6 +12,28 @@ public class DomainException : Exception
     }
 }
 
+public static class OrderStateMachine
+{
+    private static readonly Dictionary<OrderStatus, HashSet<OrderStatus>> AllowedTransitions = new()
+    {
+        [OrderStatus.Pending] = new() { OrderStatus.Confirmed, OrderStatus.Cancelled },
+        [OrderStatus.Confirmed] = new() { OrderStatus.Assigned, OrderStatus.Cancelled },
+        [OrderStatus.Assigned] = new() { OrderStatus.InTransit, OrderStatus.Cancelled, OrderStatus.Failed },
+        [OrderStatus.InTransit] = new() { OrderStatus.Delivered, OrderStatus.Failed },
+        [OrderStatus.Failed] = new() { OrderStatus.Confirmed, OrderStatus.Assigned, OrderStatus.Cancelled },
+        [OrderStatus.Delivered] = new(),
+        [OrderStatus.Cancelled] = new()
+    };
+
+    public static void EnsureCanTransition(OrderStatus current, OrderStatus next)
+    {
+        if (!AllowedTransitions.TryGetValue(current, out var allowed) || !allowed.Contains(next))
+        {
+            throw new DomainException($"Invalid order status transition from '{current}' to '{next}'.", 400);
+        }
+    }
+}
+
 public static class DeliveryStateMachine
 {
     private static readonly Dictionary<DeliveryStatus, HashSet<DeliveryStatus>> AllowedTransitions = new()

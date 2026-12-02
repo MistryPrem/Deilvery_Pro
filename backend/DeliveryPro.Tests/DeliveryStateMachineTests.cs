@@ -44,6 +44,12 @@ internal sealed class NoopRealtimeNotifier : IRealtimeNotifier
     public Task NotifyDeliveryStatusChangedAsync(DeliveryDto delivery, CancellationToken ct = default) => Task.CompletedTask;
 }
 
+internal sealed class NoopPushNotificationService : IPushNotificationService
+{
+    public Task SendToDeviceAsync(string deviceToken, string title, string body, Dictionary<string, string>? data = null, CancellationToken ct = default)
+        => Task.CompletedTask;
+}
+
 internal sealed class FakeHostEnv : IHostEnvironment
 {
     public string EnvironmentName { get; set; } = Environments.Development;
@@ -127,7 +133,7 @@ public class DeliveryStateMachineTests
         var adminUser = await db.Users.FirstAsync(u => u.Email == "admin@deliverypro.dev");
 
         var adminCtx = new FakeCurrentUserService(adminUser.Id, new[] { "Admin" });
-        var adminService = new DeliveryService(db, new NoopRealtimeNotifier(), adminCtx);
+        var adminService = new DeliveryService(db, new NoopRealtimeNotifier(), adminCtx, new NoopPushNotificationService());
 
         var delivery = await adminService.AssignDeliveryAsync(new AssignDeliveryRequest
         {
@@ -141,12 +147,13 @@ public class DeliveryStateMachineTests
 
         // Unauthorized driver cannot update this delivery
         var otherDriverSvc = new DeliveryService(db, new NoopRealtimeNotifier(),
-            new FakeCurrentUserService(Guid.NewGuid(), new[] { "DeliveryDriver" }, driverId: Guid.NewGuid()));
+            new FakeCurrentUserService(Guid.NewGuid(), new[] { "DeliveryDriver" }, driverId: Guid.NewGuid()),
+            new NoopPushNotificationService());
         await Assert.ThrowsAsync<DomainException>(() => otherDriverSvc.UpdateStatusAsync(delivery.Id,
             new UpdateDeliveryStatusRequest { Status = DeliveryStatus.Accepted }, Guid.NewGuid()));
 
         var driverCtx = new FakeCurrentUserService(driver.UserId, new[] { "DeliveryDriver" }, driverId: driver.Id);
-        var driverSvc = new DeliveryService(db, new NoopRealtimeNotifier(), driverCtx);
+        var driverSvc = new DeliveryService(db, new NoopRealtimeNotifier(), driverCtx, new NoopPushNotificationService());
 
         await driverSvc.UpdateStatusAsync(delivery.Id, new UpdateDeliveryStatusRequest { Status = DeliveryStatus.Accepted }, driver.UserId);
         await driverSvc.UpdateStatusAsync(delivery.Id, new UpdateDeliveryStatusRequest { Status = DeliveryStatus.ReachedPickup }, driver.UserId);
@@ -209,5 +216,26 @@ public class DeliveryStateMachineTests
 
         var loginNew = await auth.LoginAsync(new LoginRequest { Email = "driver@deliverypro.dev", Password = "NewStrongPassword!99" });
         Assert.False(string.IsNullOrWhiteSpace(loginNew.AccessToken));
+    }
+
+    [Fact]
+    public async Task OrderStateMachine_And_ReportService_WorkAsExpected()
+    {
+        Assert.Throws<DomainException>(() => OrderStateMachine.EnsureCanTransition(OrderStatus.Delivered, OrderStatus.Cancelled));
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        await DbSeeder.SeedAsync(db);
+
+        var reportSvc = new ReportService(db);
+        var dashboard = await reportSvc.GetDashboardAsync();
+        Assert.Equal(1, dashboard.TotalOrders);
+        Assert.Equal(1, dashboard.AvailableDrivers);
+
+        var analytics = await reportSvc.GetDeliveriesReportAsync(7);
+        Assert.Equal(7, analytics.DailySeries.Count);
     }
 }

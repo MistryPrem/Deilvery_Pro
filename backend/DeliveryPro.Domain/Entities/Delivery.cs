@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using DeliveryPro.Domain.Common;
 using DeliveryPro.Domain.Enums;
 
@@ -13,6 +14,8 @@ public class Delivery : BaseEntity
     public DateTime? CompletedAtUtc { get; set; }
     public string? FailureReason { get; set; }
     public string? Notes { get; set; }
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 
     public ICollection<DeliveryAssignment> Assignments { get; set; } = new List<DeliveryAssignment>();
     public ICollection<DeliveryStop> Stops { get; set; } = new List<DeliveryStop>();

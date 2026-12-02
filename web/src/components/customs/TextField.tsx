@@ -27,10 +27,13 @@ export function TextField({
   onEnter,
 }: WebTextFieldProps) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const helperId = `${id}-helper`;
   const [showSecret, setShowSecret] = useState(false);
 
   const isPassword = secureTextEntry || type === 'password';
   const effectiveType = isPassword ? (showSecret ? 'text' : 'password') : type;
+  const describedBy = error ? errorId : helperText ? helperId : undefined;
 
   return (
     <div className="dp-field">
@@ -51,6 +54,8 @@ export function TextField({
             placeholder={placeholder}
             disabled={disabled}
             required={required}
+            aria-invalid={Boolean(error)}
+            aria-describedby={describedBy}
             rows={3}
           />
         ) : (
@@ -64,6 +69,8 @@ export function TextField({
             placeholder={placeholder}
             disabled={disabled}
             required={required}
+            aria-invalid={Boolean(error)}
+            aria-describedby={describedBy}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && onEnter) {
                 e.preventDefault();
@@ -95,9 +102,9 @@ export function TextField({
         {rightIcon && <span className="dp-input-icon-right">{rightIcon}</span>}
       </div>
       {error ? (
-        <span className="dp-field-error">{error}</span>
+        <span id={errorId} role="alert" className="dp-field-error">{error}</span>
       ) : helperText ? (
-        <span className="dp-field-helper">{helperText}</span>
+        <span id={helperId} className="dp-field-helper">{helperText}</span>
       ) : null}
     </div>
   );

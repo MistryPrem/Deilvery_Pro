@@ -4,12 +4,12 @@ import { useSelector } from 'react-redux';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getPalette } from '@shared/theme/tokens';
 import { isSameDay, parseIsoDate } from '@shared/utils/dateUtils';
+import { getDeliveryStatusMeta } from '@shared/constants/enums';
 import { mobileApi } from '../../api/client';
 import type { RootState } from '../../store';
 import type { DeliveryDto } from '../../types';
 import type { RootStackParamList } from '../../navigation/AppNavigator';
 import { Badge, Button, Card, DatePicker, EmptyState, Skeleton, TextField } from '../../components/customs';
-import type { BadgeVariant } from '@shared/components/customs/types';
 
 type Props = { navigation: NativeStackNavigationProp<RootStackParamList, 'Deliveries'> };
 
@@ -43,18 +43,7 @@ export function DeliveriesScreen({ navigation }: Props) {
     fetchDeliveries();
   };
 
-  const getStatusMeta = (status: number): { label: string; variant: BadgeVariant } => {
-    switch (status) {
-      case 1: return { label: 'Assigned', variant: 'info' };
-      case 2: return { label: 'Accepted', variant: 'info' };
-      case 3: return { label: 'At Pickup', variant: 'warning' };
-      case 4: return { label: 'Picked Up', variant: 'warning' };
-      case 5: return { label: 'In Transit', variant: 'warning' };
-      case 6: return { label: 'At Destination', variant: 'warning' };
-      case 7: return { label: 'Delivered', variant: 'success' };
-      default: return { label: 'Failed/Return', variant: 'danger' };
-    }
-  };
+  const getStatusMeta = (status: number) => getDeliveryStatusMeta(status);
 
   const filtered = deliveries.filter((item) => {
     const query = search.toLowerCase();

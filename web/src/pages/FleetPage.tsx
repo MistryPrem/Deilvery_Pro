@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Users, Truck, Plus } from 'lucide-react';
 import { validators } from '@shared/utils/validators';
+import { getVehicleStatusMeta } from '@shared/constants/enums';
 import { apiClient } from '../api/client';
 import {
   Badge, Button, Card, DatePicker, Modal, SelectField, Skeleton, TextField, useToast,
@@ -132,6 +133,16 @@ export function FleetPage() {
     }
   };
 
+  const handleVehicleStatusChange = async (vehicleId: string, newStatus: number) => {
+    try {
+      await apiClient.patch(`/vehicles/${vehicleId}/status`, newStatus);
+      setVehicles((prev) => prev.map((v) => (v.id === vehicleId ? { ...v, status: newStatus } : v)));
+      showToast('Vehicle status updated.', 'success');
+    } catch {
+      showToast('Failed to update vehicle status.', 'error');
+    }
+  };
+
   const availableDriversCount = drivers.filter((d) => d.isAvailable).length;
   const availableVehiclesCount = vehicles.filter((v) => v.status === 1).length;
 
@@ -250,24 +261,43 @@ export function FleetPage() {
                   <th>Type</th>
                   <th>Payload Capacity</th>
                   <th>Status</th>
+                  <th style={{ textAlign: 'right' }}>Update Status</th>
                 </tr>
               </thead>
               <tbody>
-                {vehicles.map((v) => (
-                  <tr key={v.id}>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{v.registrationNumber}</td>
-                    <td>{v.make} {v.model}</td>
-                    <td>{v.vehicleType}</td>
-                    <td style={{ fontWeight: 600 }}>{v.capacityKg} kg</td>
-                    <td>
-                      <Badge
-                        label={v.status === 1 ? 'Available' : v.status === 2 ? 'In Use' : 'Maintenance'}
-                        variant={v.status === 1 ? 'success' : v.status === 2 ? 'warning' : 'danger'}
-                        dot
-                      />
-                    </td>
-                  </tr>
-                ))}
+                {vehicles.map((v) => {
+                  const vMeta = getVehicleStatusMeta(v.status);
+                  return (
+                    <tr key={v.id}>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{v.registrationNumber}</td>
+                      <td>{v.make} {v.model}</td>
+                      <td>{v.vehicleType}</td>
+                      <td style={{ fontWeight: 600 }}>{v.capacityKg} kg</td>
+                      <td>
+                        <Badge label={vMeta.label} variant={vMeta.variant} dot />
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                          {v.status !== 1 && (
+                            <Button size="sm" variant="secondary" onPress={() => handleVehicleStatusChange(v.id, 1)}>
+                              Available
+                            </Button>
+                          )}
+                          {v.status !== 3 && (
+                            <Button size="sm" variant="secondary" onPress={() => handleVehicleStatusChange(v.id, 3)}>
+                              Maintenance
+                            </Button>
+                          )}
+                          {v.status !== 4 && (
+                            <Button size="sm" variant="danger" onPress={() => handleVehicleStatusChange(v.id, 4)}>
+                              Out of Service
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

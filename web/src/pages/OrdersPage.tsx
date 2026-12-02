@@ -2,9 +2,10 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { Package, Search, Plus, MapPin, Eye } from 'lucide-react';
 import { combineDateAndTimeToIsoUtc } from '@shared/utils/dateUtils';
 import { validators } from '@shared/utils/validators';
+import { getOrderPriorityMeta, getOrderStatusMeta } from '@shared/constants/enums';
 import { apiClient } from '../api/client';
 import {
-  Badge, Button, Card, DateTimePicker, EmptyState, Modal, SelectField, Skeleton, TextField, useToast,
+  Badge, Button, Card, ConfirmDialog, DateTimePicker, EmptyState, Modal, SelectField, Skeleton, TextField, useToast,
 } from '../components/customs';
 import type { OrderDto, PagedResult } from '../types';
 
@@ -22,6 +23,7 @@ export function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<OrderDto | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<OrderDto | null>(null);
 
   const [customerId, setCustomerId] = useState('');
   const [pickupAddress, setPickupAddress] = useState('100 Warehouse Blvd, Austin, TX 78701');
@@ -103,25 +105,26 @@ export function OrdersPage() {
     }
   };
 
-  const getStatusBadge = (st: number) => {
-    switch (st) {
-      case 1: return <Badge label="Pending" variant="info" dot />;
-      case 2: return <Badge label="Confirmed" variant="info" dot />;
-      case 3: return <Badge label="Assigned" variant="warning" dot />;
-      case 4: return <Badge label="In Transit" variant="warning" dot />;
-      case 5: return <Badge label="Delivered" variant="success" dot />;
-      case 6: return <Badge label="Cancelled" variant="danger" dot />;
-      default: return <Badge label="Failed" variant="danger" dot />;
+  const handleConfirmCancelOrder = async () => {
+    if (!cancelTarget) return;
+    try {
+      await apiClient.patch(`/orders/${cancelTarget.id}/status`, 6);
+      showToast(`Order ${cancelTarget.orderNumber} cancelled.`, 'success');
+      setCancelTarget(null);
+      loadOrders();
+    } catch {
+      showToast('Could not cancel this order.', 'error');
     }
   };
 
+  const getStatusBadge = (st: number) => {
+    const meta = getOrderStatusMeta(st);
+    return <Badge label={meta.label} variant={meta.variant} dot />;
+  };
+
   const getPriorityBadge = (p: number) => {
-    switch (p) {
-      case 4: return <Badge label="Urgent" variant="danger" />;
-      case 3: return <Badge label="High" variant="warning" />;
-      case 2: return <Badge label="Normal" variant="info" />;
-      default: return <Badge label="Low" variant="neutral" />;
-    }
+    const meta = getOrderPriorityMeta(p);
+    return <Badge label={meta.label} variant={meta.variant} />;
   };
 
   return (
@@ -214,9 +217,16 @@ export function OrdersPage() {
                   <td style={{ fontWeight: 700 }}>${o.totalAmount.toFixed(2)}</td>
                   <td>{getStatusBadge(o.status)}</td>
                   <td style={{ textAlign: 'right' }}>
-                    <Button size="sm" variant="secondary" leftIcon={<Eye size={13} />} onPress={() => setSelectedOrder(o)}>
-                      View
-                    </Button>
+                    <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                      <Button size="sm" variant="secondary" leftIcon={<Eye size={13} />} onPress={() => setSelectedOrder(o)}>
+                        View
+                      </Button>
+                      {o.status <= 3 && (
+                        <Button size="sm" variant="danger" onPress={() => setCancelTarget(o)}>
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -330,6 +340,16 @@ export function OrdersPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        visible={Boolean(cancelTarget)}
+        title="Cancel Order"
+        message={cancelTarget ? `Cancel order ${cancelTarget.orderNumber} and release any assigned driver/vehicle?` : ''}
+        confirmLabel="Cancel Order"
+        destructive
+        onConfirm={handleConfirmCancelOrder}
+        onCancel={() => setCancelTarget(null)}
+      />
     </div>
   );
 }

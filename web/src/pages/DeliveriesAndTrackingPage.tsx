@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { MapPin, Navigation, Truck, User, Plus } from 'lucide-react';
 import { combineDateAndTimeToIsoUtc } from '@shared/utils/dateUtils';
+import { getDeliveryStatusMeta } from '@shared/constants/enums';
 import { apiClient } from '../api/client';
 import { createTrackingConnection } from '../services/signalrService';
 import {
@@ -42,25 +43,33 @@ export function DeliveriesAndTrackingPage() {
 
   const { showToast } = useToast();
 
-  const loadData = () => {
+  const loadDeliveries = () => {
     const params: Record<string, string | number> = { page: 1, pageSize: 50 };
     if (statusFilter !== null) params.status = statusFilter;
 
     apiClient.get<PagedResult<DeliveryDto>>('/deliveries', { params })
       .then((res) => setDeliveries(res.data.items))
-      .catch(() => {});
+      .catch(() => showToast('Failed to load deliveries.', 'error'));
+  };
 
+  const loadReferenceData = () => {
     apiClient.get<PagedResult<OrderDto>>('/orders', { params: { page: 1, pageSize: 50 } })
       .then((res) => {
-        setOrders(res.data.items);
-        if (res.data.items.length > 0 && !orderId) setOrderId(res.data.items[0].id);
+        const assignable = res.data.items.filter((o) => o.status <= 2);
+        setOrders(assignable);
+        if (assignable.length > 0 && !orderId) setOrderId(assignable[0].id);
       })
       .catch(() => {});
 
     apiClient.get<DriverDto[]>('/drivers')
       .then((res) => {
-        setDrivers(res.data);
-        if (res.data.length > 0 && !driverId) setDriverId(res.data[0].id);
+        const now = Date.now();
+        const eligible = res.data.filter((d) => d.isAvailable && new Date(d.licenseExpiryUtc).getTime() > now);
+        setDrivers(eligible);
+        if (eligible.length > 0 && !driverId) {
+          setDriverId(eligible[0].id);
+          if (eligible[0].assignedVehicleId) setVehicleId(eligible[0].assignedVehicleId);
+        }
       })
       .catch(() => {});
 
@@ -74,21 +83,36 @@ export function DeliveriesAndTrackingPage() {
   };
 
   useEffect(() => {
-    loadData();
+    loadDeliveries();
+  }, [statusFilter]);
+
+  useEffect(() => {
+    loadReferenceData();
+
+    apiClient.get<DriverLocationDto[]>('/tracking/active')
+      .then((res) => {
+        const initial: Record<string, DriverLocationDto> = {};
+        res.data.forEach((loc) => { initial[loc.driverId] = loc; });
+        setLocations(initial);
+      })
+      .catch(() => {});
 
     const conn = createTrackingConnection();
     conn.on('DriverLocationUpdated', (loc: DriverLocationDto) => {
       setLocations((prev) => ({ ...prev, [loc.driverId]: loc }));
+    });
+    conn.on('DeliveryStatusChanged', (updated: DeliveryDto) => {
+      setDeliveries((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
     });
     conn.onreconnecting(() => setSignalrStatus('Reconnecting...'));
     conn.onreconnected(() => setSignalrStatus('Connected (Live)'));
 
     conn.start()
       .then(() => setSignalrStatus('Connected (Live)'))
-      .catch(() => setSignalrStatus('Polling Fallback'));
+      .catch(() => setSignalrStatus('Disconnected'));
 
     return () => { void conn.stop(); };
-  }, [statusFilter]);
+  }, []);
 
   const handleAssign = async (e: FormEvent) => {
     e.preventDefault();
@@ -110,7 +134,8 @@ export function DeliveriesAndTrackingPage() {
       showToast('Delivery assigned and driver notified.', 'success');
       setShowAssignModal(false);
       setInstructions('');
-      loadData();
+      loadDeliveries();
+      loadReferenceData();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Failed to assign delivery.';
       setAssignError(msg);
@@ -132,16 +157,8 @@ export function DeliveriesAndTrackingPage() {
   };
 
   const getStatusBadge = (st: number) => {
-    switch (st) {
-      case 1: return <Badge label="Assigned" variant="info" dot />;
-      case 2: return <Badge label="Accepted" variant="info" dot />;
-      case 3: return <Badge label="Reached Pickup" variant="warning" dot />;
-      case 4: return <Badge label="Picked Up" variant="warning" dot />;
-      case 5: return <Badge label="In Transit" variant="warning" dot />;
-      case 6: return <Badge label="Reached Destination" variant="warning" dot />;
-      case 7: return <Badge label="Delivered" variant="success" dot />;
-      default: return <Badge label="Failed / Return" variant="danger" dot />;
-    }
+    const meta = getDeliveryStatusMeta(st);
+    return <Badge label={meta.label} variant={meta.variant} dot />;
   };
 
   const driverLocationList = Object.values(locations);
@@ -385,10 +402,16 @@ export function DeliveriesAndTrackingPage() {
               required
               searchable
               value={driverId}
-              onChange={setDriverId}
+              onChange={(val) => {
+                setDriverId(val);
+                const chosen = drivers.find((d) => d.id === val);
+                if (chosen?.assignedVehicleId && vehicles.some((v) => v.id === chosen.assignedVehicleId)) {
+                  setVehicleId(chosen.assignedVehicleId);
+                }
+              }}
               options={drivers.map((d) => ({
                 label: d.fullName,
-                subtitle: d.isAvailable ? 'Available' : 'On Route',
+                subtitle: 'Available',
                 value: d.id,
               }))}
             />

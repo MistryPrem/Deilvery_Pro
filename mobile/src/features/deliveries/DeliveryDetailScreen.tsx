@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSelector } from 'react-redux';
 import type { RouteProp } from '@react-navigation/native';
 import { AxiosError } from 'axios';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { getPalette, RADII } from '@shared/theme/tokens';
+import { getDeliveryStatusMeta } from '@shared/constants/enums';
 import { validators } from '@shared/utils/validators';
 import { mobileApi } from '../../api/client';
 import { enqueueStatusUpdate } from '../../database/offlineQueue';
@@ -38,21 +39,13 @@ interface HistoryEvent {
   createdAtUtc: string;
 }
 
-const STATUS_NAMES: Record<number, string> = {
-  1: 'Assigned',
-  2: 'Accepted',
-  3: 'Reached Pickup',
-  4: 'Picked Up',
-  5: 'In Transit',
-  6: 'Reached Destination',
-  7: 'Delivered',
-  8: 'Delivery Failed',
-  9: 'Customer Unavailable',
-  10: 'Address Issue',
-  11: 'Package Damaged',
-  12: 'Return Initiated',
-  13: 'Returned',
-};
+function openMapsForAddress(address: string) {
+  const encoded = encodeURIComponent(address);
+  const url = Platform.OS === 'ios'
+    ? `http://maps.apple.com/?q=${encoded}`
+    : `geo:0,0?q=${encoded}`;
+  void Linking.openURL(url);
+}
 
 export function DeliveryDetailScreen({ route }: Props) {
   const [delivery, setDelivery] = useState<DeliveryDto>(route.params.delivery);
@@ -278,8 +271,8 @@ export function DeliveryDetailScreen({ route }: Props) {
         <View style={styles.cardHeader}>
           <Text style={[styles.orderNumber, { color: palette.text }]}>{delivery.orderNumber}</Text>
           <Badge
-            label={STATUS_NAMES[status] || `Status ${status}`}
-            variant={isFailedState ? 'danger' : status === 7 ? 'success' : 'info'}
+            label={getDeliveryStatusMeta(status).label}
+            variant={getDeliveryStatusMeta(status).variant}
             dot
           />
         </View>
@@ -333,7 +326,7 @@ export function DeliveryDetailScreen({ route }: Props) {
           <View style={{ gap: 10 }}>
             <View style={[styles.completedBanner, { backgroundColor: palette.dangerSubtle }]}>
               <Text style={[styles.completedText, { color: palette.danger }]}>
-                {STATUS_NAMES[status] || 'Delivery Exception'}
+                {getDeliveryStatusMeta(status).label}
               </Text>
               {delivery.failureReason ? (
                 <Text style={{ color: palette.text, fontSize: 12, marginTop: 4 }}>{delivery.failureReason}</Text>
@@ -342,7 +335,7 @@ export function DeliveryDetailScreen({ route }: Props) {
             {history.map((ev) => (
               <View key={ev.id} style={[styles.verifyRow, { borderBottomColor: palette.border }]}>
                 <Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
-                  {STATUS_NAMES[ev.status] || `Status ${ev.status}`}
+                  {getDeliveryStatusMeta(ev.status).label}
                 </Text>
                 <Text style={{ color: palette.textMuted, fontSize: 11 }}>
                   {new Date(ev.createdAtUtc).toLocaleTimeString()}
@@ -386,6 +379,26 @@ export function DeliveryDetailScreen({ route }: Props) {
         <View style={styles.addressBlock}>
           <Text style={[styles.addressType, { color: palette.primary }]}>DESTINATION DROPOFF</Text>
           <Text style={[styles.addressText, { color: palette.text, fontWeight: '700' }]}>{delivery.deliveryAddress}</Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+          <View style={{ flex: 1 }}>
+            <Button
+              title="🧭 Navigate Pickup"
+              size="sm"
+              variant="secondary"
+              fullWidth
+              onPress={() => openMapsForAddress(delivery.pickupAddress)}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button
+              title="📍 Navigate Dropoff"
+              size="sm"
+              variant="outline"
+              fullWidth
+              onPress={() => openMapsForAddress(delivery.deliveryAddress)}
+            />
+          </View>
         </View>
       </Card>
 

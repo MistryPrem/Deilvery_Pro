@@ -283,7 +283,7 @@ tbody tr:hover { background: var(--surface-subtle); }
 .dp-mobile-menu-btn { display: none; }
 .dp-sidebar-backdrop { display: none; }
 
-@media (max-width: 860px) {
+  @media (max-width: 860px) {
   .dp-mobile-menu-btn { display: inline-flex; }
   .sidebar {
     position: fixed; left: 0; top: 0; bottom: 0; z-index: 90;
@@ -293,4 +293,16 @@ tbody tr:hover { background: var(--surface-subtle); }
   .dp-sidebar-backdrop.open { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 80; }
   .content { padding: 1rem; }
   .dp-datetime-row { grid-template-columns: 1fr; }
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

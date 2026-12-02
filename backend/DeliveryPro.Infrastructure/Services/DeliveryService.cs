@@ -14,12 +14,18 @@ public class DeliveryService : IDeliveryService
     private readonly AppDbContext _db;
     private readonly IRealtimeNotifier _notifier;
     private readonly ICurrentUserService _currentUser;
+    private readonly IPushNotificationService _pushService;
 
-    public DeliveryService(AppDbContext db, IRealtimeNotifier notifier, ICurrentUserService currentUser)
+    public DeliveryService(
+        AppDbContext db,
+        IRealtimeNotifier notifier,
+        ICurrentUserService currentUser,
+        IPushNotificationService pushService)
     {
         _db = db;
         _notifier = notifier;
         _currentUser = currentUser;
+        _pushService = pushService;
     }
 
     public async Task<PagedResult<DeliveryDto>> GetDeliveriesAsync(PaginationQuery query, DeliveryStatus? status, Guid? driverId, CancellationToken ct = default)
@@ -58,6 +64,13 @@ public class DeliveryService : IDeliveryService
         }
 
         if (status.HasValue) q = q.Where(d => d.Status == status.Value);
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var s = query.Search.Trim();
+            q = q.Where(d => d.Order.OrderNumber.Contains(s)
+                             || d.Order.TrackingNumber.Contains(s)
+                             || d.Order.Customer.CompanyName.Contains(s));
+        }
 
         var total = await q.CountAsync(ct);
         var items = await q.OrderByDescending(d => d.CreatedAtUtc)
@@ -77,11 +90,21 @@ public class DeliveryService : IDeliveryService
 
     public async Task<DeliveryDto> AssignDeliveryAsync(AssignDeliveryRequest request, Guid assignedByUserId, CancellationToken ct = default)
     {
-        var order = await _db.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId, ct)
+        await using var tx = _db.Database.IsRelational()
+            ? await _db.Database.BeginTransactionAsync(ct)
+            : null;
+
+        var order = await _db.Orders.Include(o => o.Packages).FirstOrDefaultAsync(o => o.Id == request.OrderId, ct)
             ?? throw new DomainException("Order not found.", 404);
+
+        if (order.Status == OrderStatus.Cancelled || order.Status == OrderStatus.Delivered)
+            throw new DomainException("Cannot assign a cancelled or already delivered order.", 400);
 
         var driver = await _db.Drivers.Include(d => d.User).FirstOrDefaultAsync(d => d.Id == request.DriverId && d.IsActive, ct)
             ?? throw new DomainException("Driver not found or inactive.", 404);
+
+        if (!driver.IsAvailable)
+            throw new DomainException("Selected driver is currently unavailable.", 400);
 
         if (driver.LicenseExpiryUtc <= DateTime.UtcNow)
             throw new DomainException("Driver license is expired.", 400);
@@ -91,6 +114,10 @@ public class DeliveryService : IDeliveryService
 
         if (vehicle.Status != VehicleStatus.Available)
             throw new DomainException("Selected vehicle is not available.", 400);
+
+        var totalWeightKg = order.Packages.Sum(p => p.WeightKg);
+        if (vehicle.CapacityKg > 0 && totalWeightKg > vehicle.CapacityKg)
+            throw new DomainException($"Order weight ({totalWeightKg} kg) exceeds vehicle capacity ({vehicle.CapacityKg} kg).", 400);
 
         var existingActive = await _db.Deliveries.AnyAsync(
             d => d.OrderId == request.OrderId && d.Status != DeliveryStatus.DeliveryFailed && d.Status != DeliveryStatus.Returned, ct);
@@ -125,10 +152,29 @@ public class DeliveryService : IDeliveryService
         driver.IsAvailable = false;
 
         _db.Deliveries.Add(delivery);
+        _db.Notifications.Add(new Notification
+        {
+            UserId = driver.UserId,
+            Title = "New Delivery Assignment",
+            Message = $"Order {order.OrderNumber} assigned using vehicle {vehicle.RegistrationNumber}.",
+            Type = NotificationType.NewAssignment,
+            RelatedDeliveryId = delivery.Id
+        });
+
         await _db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         var dto = await GetDeliveryByIdAsync(delivery.Id, ct);
         await _notifier.NotifyDeliveryAssignedAsync(driver.UserId, dto, ct);
+        if (!string.IsNullOrWhiteSpace(driver.User.FcmDeviceToken))
+        {
+            await _pushService.SendToDeviceAsync(
+                driver.User.FcmDeviceToken,
+                "New Delivery Assignment",
+                $"Order {order.OrderNumber} assigned to you.",
+                new Dictionary<string, string> { ["deliveryId"] = delivery.Id.ToString() },
+                ct);
+        }
         return dto;
     }
 

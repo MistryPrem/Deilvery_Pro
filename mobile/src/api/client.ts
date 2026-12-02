@@ -1,8 +1,9 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import * as Keychain from 'react-native-keychain';
 import type { UserDto } from '../types';
+import { API_BASE_URL } from '../config/env';
 
-export const API_BASE_URL = 'http://10.0.2.2:5149/api/v1';
+export { API_BASE_URL };
 
 const TOKEN_SERVICE = 'deliverypro_tokens';
 const IDEMPOTENT_METHODS = new Set(['get', 'head', 'options']);

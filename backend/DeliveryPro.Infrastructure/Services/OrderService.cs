@@ -210,10 +210,33 @@ public class OrderService : IOrderService
         if (!Enum.IsDefined(status))
             throw new DomainException("Invalid order status value.", 400);
 
-        var order = await _db.Orders.FirstOrDefaultAsync(o => o.Id == id, ct)
+        var order = await _db.Orders
+            .Include(o => o.Deliveries).ThenInclude(d => d.Assignments).ThenInclude(a => a.Vehicle)
+            .Include(o => o.Deliveries).ThenInclude(d => d.Assignments).ThenInclude(a => a.Driver)
+            .FirstOrDefaultAsync(o => o.Id == id, ct)
             ?? throw new DomainException("Order not found.", 404);
+
+        OrderStateMachine.EnsureCanTransition(order.Status, status);
         order.Status = status;
         order.UpdatedAtUtc = DateTime.UtcNow;
+
+        if (status == OrderStatus.Cancelled)
+        {
+            foreach (var d in order.Deliveries.Where(x => x.Status < DeliveryStatus.Delivered))
+            {
+                d.Status = DeliveryStatus.DeliveryFailed;
+                d.FailureReason = "Order cancelled.";
+                d.UpdatedAtUtc = DateTime.UtcNow;
+                var current = d.Assignments.FirstOrDefault(a => a.IsCurrent);
+                if (current is not null)
+                {
+                    if (current.Vehicle.Status == VehicleStatus.InUse)
+                        current.Vehicle.Status = VehicleStatus.Available;
+                    current.Driver.IsAvailable = true;
+                }
+            }
+        }
+
         await _db.SaveChangesAsync(ct);
     }
 }

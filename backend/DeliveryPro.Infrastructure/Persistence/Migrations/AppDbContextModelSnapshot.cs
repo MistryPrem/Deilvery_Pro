@@ -181,6 +181,11 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("PickedUpAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<DateTime>("ScheduledDateUtc")
                         .HasColumnType("datetime2");
 
@@ -192,7 +197,11 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAtUtc");
+
                     b.HasIndex("OrderId");
+
+                    b.HasIndex("Status");
 
                     b.ToTable("Deliveries");
                 });
@@ -232,6 +241,8 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
                     b.HasIndex("DeliveryId");
 
                     b.HasIndex("DriverId");
+
+                    b.HasIndex("IsCurrent");
 
                     b.HasIndex("VehicleId");
 
@@ -273,9 +284,9 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DeliveryId");
-
-                    b.HasIndex("IdempotencyKey");
+                    b.HasIndex("DeliveryId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
 
                     b.ToTable("DeliveryEvents");
                 });
@@ -346,6 +357,11 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -400,7 +416,7 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DriverId");
+                    b.HasIndex("DriverId", "RecordedAtUtc");
 
                     b.ToTable("DriverLocations");
                 });
@@ -486,6 +502,11 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<string>("SpecialInstructions")
                         .HasColumnType("nvarchar(max)");
 
@@ -505,10 +526,14 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAtUtc");
+
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("OrderNumber")
                         .IsUnique();
+
+                    b.HasIndex("Status");
 
                     b.HasIndex("TrackingNumber")
                         .IsUnique();
@@ -855,6 +880,11 @@ namespace DeliveryPro.Infrastructure.Persistence.Migrations
                     b.Property<string>("RegistrationNumber")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");

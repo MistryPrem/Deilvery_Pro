@@ -48,7 +48,13 @@ export function SelectField({
         id={id}
         type="button"
         disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-invalid={Boolean(error)}
         onClick={() => !disabled && setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false);
+        }}
         className={`dp-select-trigger ${error ? 'dp-input-error' : ''} ${disabled ? 'dp-input-disabled' : ''}`}
       >
         <span className={selected ? '' : 'dp-placeholder'}>
@@ -81,6 +87,8 @@ export function SelectField({
                   <button
                     key={opt.value}
                     type="button"
+                    role="option"
+                    aria-selected={isSelected}
                     disabled={opt.disabled}
                     className={`dp-select-option ${isSelected ? 'dp-select-option-active' : ''}`}
                     onClick={() => {

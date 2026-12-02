@@ -8,6 +8,7 @@ Thumbs.db
 *.swo
 
 # Environment & Secrets
+*.zip
 .env
 .env.local
 .env.*.local

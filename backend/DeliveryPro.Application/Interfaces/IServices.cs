@@ -49,6 +49,39 @@ public interface IFileStorageService
     Task<string> UploadProofImageAsync(Stream fileStream, string fileName, string folder, CancellationToken ct = default);
 }
 
+public interface IReportService
+{
+    Task<DashboardReportDto> GetDashboardAsync(CancellationToken ct = default);
+    Task<DeliveryAnalyticsDto> GetDeliveriesReportAsync(int days = 7, CancellationToken ct = default);
+}
+
+public interface IDriverService
+{
+    Task<IReadOnlyList<DriverDto>> GetAllAsync(CancellationToken ct = default);
+    Task<DriverDto> CreateAsync(CreateDriverRequest request, CancellationToken ct = default);
+    Task SetAvailabilityAsync(Guid id, bool isAvailable, CancellationToken ct = default);
+}
+
+public interface IVehicleService
+{
+    Task<IReadOnlyList<VehicleDto>> GetAllAsync(CancellationToken ct = default);
+    Task<VehicleDto> CreateAsync(CreateVehicleRequest request, CancellationToken ct = default);
+    Task UpdateStatusAsync(Guid id, VehicleStatus status, CancellationToken ct = default);
+}
+
+public interface ICustomerService
+{
+    Task<IReadOnlyList<CustomerDto>> GetAllAsync(CancellationToken ct = default);
+    Task<CustomerDto> CreateAsync(CreateCustomerRequest request, CancellationToken ct = default);
+}
+
+public interface ITrackingService
+{
+    Task RecordLocationAsync(LocationUpdateRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<DriverLocationDto>> GetDriverLocationsAsync(Guid driverId, CancellationToken ct = default);
+    Task<IReadOnlyList<DriverLocationDto>> GetLatestActiveLocationsAsync(CancellationToken ct = default);
+}
+
 public interface IRealtimeNotifier
 {
     Task NotifyDriverLocationAsync(DriverLocationDto location, CancellationToken ct = default);

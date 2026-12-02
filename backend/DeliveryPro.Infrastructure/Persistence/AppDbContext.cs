@@ -69,6 +69,8 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(x => x.OrderNumber).IsUnique();
             e.HasIndex(x => x.TrackingNumber).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.CreatedAtUtc);
             e.Property(x => x.TotalAmount).HasPrecision(18, 2);
             e.HasOne(x => x.Customer).WithMany(c => c.Orders).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -103,11 +105,14 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<Delivery>(e =>
         {
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.CreatedAtUtc);
             e.HasOne(x => x.Order).WithMany(o => o.Deliveries).HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<DeliveryAssignment>(e =>
         {
+            e.HasIndex(x => x.IsCurrent);
             e.HasOne(x => x.Delivery).WithMany(d => d.Assignments).HasForeignKey(x => x.DeliveryId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Driver).WithMany(d => d.Assignments).HasForeignKey(x => x.DriverId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Vehicle).WithMany().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Restrict);
@@ -115,8 +120,15 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<DeliveryEvent>(e =>
         {
-            e.HasIndex(x => x.IdempotencyKey);
+            e.HasIndex(x => new { x.DeliveryId, x.IdempotencyKey })
+                .IsUnique()
+                .HasFilter("[IdempotencyKey] IS NOT NULL");
             e.HasOne(x => x.Delivery).WithMany(d => d.Events).HasForeignKey(x => x.DeliveryId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DriverLocation>(e =>
+        {
+            e.HasIndex(x => new { x.DriverId, x.RecordedAtUtc });
         });
 
         modelBuilder.Entity<ProofOfDelivery>(e =>
