@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSelector } from 'react-redux';
 import type { RouteProp } from '@react-navigation/native';
+import { AxiosError } from 'axios';
+import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { getPalette, RADII } from '@shared/theme/tokens';
 import { validators } from '@shared/utils/validators';
 import { mobileApi } from '../../api/client';
@@ -11,6 +13,7 @@ import {
   getCurrentCoordinates,
   startActiveDeliveryTracking,
 } from '../../services/locationService';
+import type { DeliveryDto } from '../../types';
 import type { RootState } from '../../store';
 import type { RootStackParamList } from '../../navigation/AppNavigator';
 import {
@@ -20,22 +23,77 @@ import {
   ConfirmDialog,
   Modal,
   SelectField,
+  SignaturePad,
+  type SignaturePoint,
   TextField,
   useToast,
 } from '../../components/customs';
 
 type Props = { route: RouteProp<RootStackParamList, 'DeliveryDetail'> };
 
+interface HistoryEvent {
+  id: string;
+  status: number;
+  notes?: string;
+  createdAtUtc: string;
+}
+
+const STATUS_NAMES: Record<number, string> = {
+  1: 'Assigned',
+  2: 'Accepted',
+  3: 'Reached Pickup',
+  4: 'Picked Up',
+  5: 'In Transit',
+  6: 'Reached Destination',
+  7: 'Delivered',
+  8: 'Delivery Failed',
+  9: 'Customer Unavailable',
+  10: 'Address Issue',
+  11: 'Package Damaged',
+  12: 'Return Initiated',
+  13: 'Returned',
+};
+
 export function DeliveryDetailScreen({ route }: Props) {
-  const { delivery } = route.params;
+  const [delivery, setDelivery] = useState<DeliveryDto>(route.params.delivery);
+  const [history, setHistory] = useState<HistoryEvent[]>([]);
   const isDark = useSelector((s: RootState) => s.theme.isDark);
   const palette = getPalette(isDark);
   const { showToast } = useToast();
 
   const [status, setStatus] = useState(delivery.status);
   const [loading, setLoading] = useState(false);
-  const [isTrackingGps, setIsTrackingGps] = useState(false);
+  const [isTrackingGps, setIsTrackingGps] = useState(delivery.status >= 2 && delivery.status < 7);
   const [lastCoords, setLastCoords] = useState<Coordinates | null>(null);
+
+  const [showPodModal, setShowPodModal] = useState(false);
+  const [recipientName, setRecipientName] = useState('');
+  const [podNotes, setPodNotes] = useState('');
+  const [photoAsset, setPhotoAsset] = useState<{ uri: string; type: string; name: string } | null>(null);
+  const [signaturePoints, setSignaturePoints] = useState<SignaturePoint[]>([]);
+
+  const [showIssueModal, setShowIssueModal] = useState(false);
+  const [failureType, setFailureType] = useState('9');
+  const [issueReason, setIssueReason] = useState('Customer unavailable at destination address.');
+  const [confirmFailOpen, setConfirmFailOpen] = useState(false);
+
+  const refreshDelivery = () => {
+    mobileApi.get<DeliveryDto>(`/deliveries/${delivery.id}`)
+      .then((res) => {
+        setDelivery(res.data);
+        setStatus(res.data.status);
+        setIsTrackingGps(res.data.status >= 2 && res.data.status < 7);
+      })
+      .catch(() => {});
+
+    mobileApi.get<HistoryEvent[]>(`/deliveries/${delivery.id}/history`)
+      .then((res) => setHistory(res.data))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshDelivery();
+  }, [delivery.id]);
 
   useEffect(() => {
     if (!isTrackingGps || status >= 7) return;
@@ -58,14 +116,10 @@ export function DeliveryDetailScreen({ route }: Props) {
     };
   }, [isTrackingGps, status, delivery.id]);
 
-  const [showPodModal, setShowPodModal] = useState(false);
-  const [recipientName, setRecipientName] = useState('');
-  const [podNotes, setPodNotes] = useState('Delivered directly to recipient.');
-
-  const [showIssueModal, setShowIssueModal] = useState(false);
-  const [failureType, setFailureType] = useState('9');
-  const [issueReason, setIssueReason] = useState('Customer unavailable at destination address.');
-  const [confirmFailOpen, setConfirmFailOpen] = useState(false);
+  const isNetworkOrServerFailure = (err: unknown): boolean => {
+    const axErr = err as AxiosError;
+    return !axErr?.response || axErr.response.status >= 500;
+  };
 
   const updateStatus = async (nextStatus: number, label: string) => {
     const idempotencyKey = `${delivery.id}-${nextStatus}-${Date.now()}`;
@@ -81,19 +135,24 @@ export function DeliveryDetailScreen({ route }: Props) {
       setStatus(nextStatus);
       if (nextStatus >= 2 && nextStatus < 7) setIsTrackingGps(true);
       if (nextStatus >= 7) setIsTrackingGps(false);
+      refreshDelivery();
       showToast(`Status updated to "${label}".`, 'success');
-    } catch {
-      enqueueStatusUpdate({
-        id: idempotencyKey,
-        deliveryId: delivery.id,
-        status: nextStatus,
-        idempotencyKey,
-        latitude: coords?.latitude,
-        longitude: coords?.longitude,
-        createdAtUtc: new Date().toISOString(),
-      });
-      setStatus(nextStatus);
-      showToast(`Offline: "${label}" queued for sync.`, 'warning');
+    } catch (err) {
+      if (isNetworkOrServerFailure(err)) {
+        await enqueueStatusUpdate({
+          id: idempotencyKey,
+          deliveryId: delivery.id,
+          status: nextStatus,
+          idempotencyKey,
+          latitude: coords?.latitude,
+          longitude: coords?.longitude,
+          createdAtUtc: new Date().toISOString(),
+        });
+        showToast(`Offline: "${label}" queued for sync.`, 'warning');
+      } else {
+        const msg = (err as AxiosError<{ message?: string }>)?.response?.data?.message || 'Status update rejected by server.';
+        showToast(msg, 'error');
+      }
     } finally {
       setLoading(false);
     }
@@ -115,24 +174,40 @@ export function DeliveryDetailScreen({ route }: Props) {
       setIsTrackingGps(false);
       setConfirmFailOpen(false);
       setShowIssueModal(false);
+      refreshDelivery();
       showToast('Delivery exception logged.', 'warning');
-    } catch {
-      enqueueStatusUpdate({
-        id: idempotencyKey,
-        deliveryId: delivery.id,
-        status: failureStatus,
-        notes: issueReason,
-        idempotencyKey,
-        createdAtUtc: new Date().toISOString(),
-      });
-      setStatus(failureStatus);
-      setIsTrackingGps(false);
-      setConfirmFailOpen(false);
-      setShowIssueModal(false);
-      showToast('Offline: Failure event queued for sync.', 'warning');
+    } catch (err) {
+      if (isNetworkOrServerFailure(err)) {
+        await enqueueStatusUpdate({
+          id: idempotencyKey,
+          deliveryId: delivery.id,
+          status: failureStatus,
+          notes: issueReason,
+          idempotencyKey,
+          createdAtUtc: new Date().toISOString(),
+        });
+        setConfirmFailOpen(false);
+        setShowIssueModal(false);
+        showToast('Offline: Failure event queued for sync.', 'warning');
+      } else {
+        const msg = (err as AxiosError<{ message?: string }>)?.response?.data?.message || 'Unable to log failure.';
+        showToast(msg, 'error');
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleCapturePhoto = async (useCamera: boolean) => {
+    const launcher = useCamera ? launchCamera : launchImageLibrary;
+    const result = await launcher({ mediaType: 'photo', quality: 0.8, maxWidth: 1600, maxHeight: 1600 });
+    if (result.didCancel || !result.assets?.[0]?.uri) return;
+    const asset = result.assets[0];
+    setPhotoAsset({
+      uri: asset.uri!,
+      type: asset.type || 'image/jpeg',
+      name: asset.fileName || `pod-${delivery.id}.jpg`,
+    });
   };
 
   const handleCompletePod = async () => {
@@ -141,28 +216,52 @@ export function DeliveryDetailScreen({ route }: Props) {
       showToast(nameErr, 'warning');
       return;
     }
+    if (!photoAsset && signaturePoints.length < 3) {
+      showToast('Please capture a delivery photo or customer signature.', 'warning');
+      return;
+    }
 
     setLoading(true);
     const coords = (await getCurrentCoordinates()) ?? lastCoords;
     try {
+      let uploadedPhotoUrl: string | undefined;
+      if (photoAsset) {
+        const form = new FormData();
+        form.append('file', {
+          uri: photoAsset.uri,
+          type: photoAsset.type,
+          name: photoAsset.name,
+        } as unknown as Blob);
+        const uploadRes = await mobileApi.post<{ url: string }>(`/deliveries/${delivery.id}/proof/upload`, form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        uploadedPhotoUrl = uploadRes.data.url;
+      }
+
+      const signaturePayload = signaturePoints.length >= 3
+        ? `sig:strokes:${signaturePoints.length}:${Date.now()}`
+        : undefined;
+
       await mobileApi.post(`/deliveries/${delivery.id}/proof`, {
         recipientName: recipientName.trim(),
-        notes: podNotes,
-        photoUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
-        signatureUrl: 'https://res.cloudinary.com/demo/image/upload/signature_sample.png',
+        notes: podNotes.trim() || undefined,
+        photoUrl: uploadedPhotoUrl,
+        signatureUrl: signaturePayload,
         latitude: coords?.latitude,
         longitude: coords?.longitude,
       });
+
       await updateStatus(7, 'Delivered');
       setShowPodModal(false);
-    } catch {
-      await updateStatus(7, 'Delivered');
-      setShowPodModal(false);
+    } catch (err) {
+      const msg = (err as AxiosError<{ message?: string }>)?.response?.data?.message || 'POD upload failed. Please retry.';
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
   };
 
+  const isFailedState = status >= 8;
   const steps = [
     { code: 1, label: 'Assigned' },
     { code: 2, label: 'Accepted' },
@@ -178,7 +277,11 @@ export function DeliveryDetailScreen({ route }: Props) {
       <Card>
         <View style={styles.cardHeader}>
           <Text style={[styles.orderNumber, { color: palette.text }]}>{delivery.orderNumber}</Text>
-          <Badge label={`Step ${status}/7`} variant={status === 7 ? 'success' : 'info'} dot />
+          <Badge
+            label={STATUS_NAMES[status] || `Status ${status}`}
+            variant={isFailedState ? 'danger' : status === 7 ? 'success' : 'info'}
+            dot
+          />
         </View>
         <Text style={[styles.trackingNumber, { color: palette.textMuted }]}>Tracking: {delivery.trackingNumber}</Text>
 
@@ -189,12 +292,14 @@ export function DeliveryDetailScreen({ route }: Props) {
             <Text style={[styles.label, { color: palette.textMuted }]}>CUSTOMER</Text>
             <Text style={[styles.customerName, { color: palette.text }]}>{delivery.customerName}</Text>
           </View>
-          <Button
-            title="📞 Call"
-            size="sm"
-            variant="outline"
-            onPress={() => showToast(`Dialing ${delivery.customerPhone || '+1-555-0199'}...`, 'info')}
-          />
+          {delivery.customerPhone ? (
+            <Button
+              title="📞 Call"
+              size="sm"
+              variant="outline"
+              onPress={() => void Linking.openURL(`tel:${delivery.customerPhone}`)}
+            />
+          ) : null}
         </View>
       </Card>
 
@@ -223,31 +328,54 @@ export function DeliveryDetailScreen({ route }: Props) {
         />
       </Card>
 
-      <Card title="Delivery Milestones">
-        <View style={styles.stepperContainer}>
-          {steps.map((st, i) => {
-            const isCompleted = status >= st.code;
-            const isCurrent = status === st.code;
-            return (
-              <View key={st.code} style={styles.stepRow}>
-                <View style={[styles.stepCircle, { backgroundColor: isCompleted ? palette.success : palette.border }]}>
-                  <Text style={[styles.stepNumber, { color: isCompleted ? '#ffffff' : palette.textMuted }]}>
-                    {isCompleted ? '✓' : i + 1}
-                  </Text>
-                </View>
-                <Text
-                  style={[
-                    styles.stepLabel,
-                    { color: isCurrent ? palette.primary : isCompleted ? palette.text : palette.textMuted },
-                    isCurrent && { fontWeight: '800' },
-                  ]}
-                >
-                  {st.label} {isCurrent ? '(Active)' : ''}
+      <Card title={isFailedState ? 'Delivery Exception & Event History' : 'Delivery Milestones'}>
+        {isFailedState ? (
+          <View style={{ gap: 10 }}>
+            <View style={[styles.completedBanner, { backgroundColor: palette.dangerSubtle }]}>
+              <Text style={[styles.completedText, { color: palette.danger }]}>
+                {STATUS_NAMES[status] || 'Delivery Exception'}
+              </Text>
+              {delivery.failureReason ? (
+                <Text style={{ color: palette.text, fontSize: 12, marginTop: 4 }}>{delivery.failureReason}</Text>
+              ) : null}
+            </View>
+            {history.map((ev) => (
+              <View key={ev.id} style={[styles.verifyRow, { borderBottomColor: palette.border }]}>
+                <Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
+                  {STATUS_NAMES[ev.status] || `Status ${ev.status}`}
+                </Text>
+                <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                  {new Date(ev.createdAtUtc).toLocaleTimeString()}
                 </Text>
               </View>
-            );
-          })}
-        </View>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.stepperContainer}>
+            {steps.map((st, i) => {
+              const isCompleted = status >= st.code;
+              const isCurrent = status === st.code;
+              return (
+                <View key={st.code} style={styles.stepRow}>
+                  <View style={[styles.stepCircle, { backgroundColor: isCompleted ? palette.success : palette.border }]}>
+                    <Text style={[styles.stepNumber, { color: isCompleted ? '#ffffff' : palette.textMuted }]}>
+                      {isCompleted ? '✓' : i + 1}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.stepLabel,
+                      { color: isCurrent ? palette.primary : isCompleted ? palette.text : palette.textMuted },
+                      isCurrent && { fontWeight: '800' },
+                    ]}
+                  >
+                    {st.label} {isCurrent ? '(Active)' : ''}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
       </Card>
 
       <Card title="Route Addresses">
@@ -302,7 +430,7 @@ export function DeliveryDetailScreen({ route }: Props) {
         visible={showPodModal}
         onClose={() => setShowPodModal(false)}
         title="Proof of Delivery (POD)"
-        subtitle="Capture recipient confirmation and delivery photo"
+        subtitle="Capture recipient name, delivery photo, and customer signature"
         footer={
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
@@ -317,19 +445,30 @@ export function DeliveryDetailScreen({ route }: Props) {
         <TextField
           label="Recipient Name"
           required
-          placeholder="e.g. Taylor Kim (Manager)"
+          placeholder="e.g. Taylor Kim"
           value={recipientName}
           onChangeText={setRecipientName}
         />
         <TextField label="Delivery Notes" value={podNotes} onChangeText={setPodNotes} multiline />
-        <View style={[styles.verifyRow, { borderBottomColor: palette.border }]}>
-          <Text style={{ color: palette.text, fontSize: 12 }}>📷 Delivery Photograph</Text>
-          <Badge label="Attached" variant="success" />
+
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+          <View style={{ flex: 1 }}>
+            <Button title="📷 Take Photo" size="sm" variant="outline" fullWidth onPress={() => handleCapturePhoto(true)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="🖼 Gallery" size="sm" variant="secondary" fullWidth onPress={() => handleCapturePhoto(false)} />
+          </View>
         </View>
-        <View style={[styles.verifyRow, { borderBottomColor: palette.border }]}>
-          <Text style={{ color: palette.text, fontSize: 12 }}>✍ Customer Signature</Text>
-          <Badge label="Captured" variant="success" />
-        </View>
+
+        {photoAsset ? (
+          <Image
+            source={{ uri: photoAsset.uri }}
+            style={{ width: '100%', height: 120, borderRadius: RADII.md, marginBottom: 12 }}
+            resizeMode="cover"
+          />
+        ) : null}
+
+        <SignaturePad onChange={setSignaturePoints} />
       </Modal>
 
       <Modal

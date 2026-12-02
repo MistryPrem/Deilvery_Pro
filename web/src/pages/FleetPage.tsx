@@ -23,7 +23,7 @@ export function FleetPage() {
 
   const [driverName, setDriverName] = useState('');
   const [driverEmail, setDriverEmail] = useState('');
-  const [driverPassword, setDriverPassword] = useState('Demo@12345!');
+  const [driverPassword, setDriverPassword] = useState('');
   const [driverPhone, setDriverPhone] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
   const [licenseExpiry, setLicenseExpiry] = useState<Date | null>(() => new Date(Date.now() + 365 * 86400000));
@@ -99,9 +99,10 @@ export function FleetPage() {
     setErrorMsg('');
     const nameErr = validators.required('Full Name')(driverName);
     const emailErr = validators.email(driverEmail);
+    const passErr = validators.minLength(8, 'Initial Password')(driverPassword);
     const licErr = validators.required('License Number')(licenseNumber);
-    if (nameErr || emailErr || licErr || !licenseExpiry) {
-      setErrorMsg(nameErr || emailErr || licErr || 'Please select a license expiry date.');
+    if (nameErr || emailErr || passErr || licErr || !licenseExpiry) {
+      setErrorMsg(nameErr || emailErr || passErr || licErr || 'Please select a license expiry date.');
       return;
     }
 

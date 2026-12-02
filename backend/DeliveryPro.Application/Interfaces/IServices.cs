@@ -4,11 +4,23 @@ using DeliveryPro.Domain.Enums;
 
 namespace DeliveryPro.Application.Interfaces;
 
+public interface ICurrentUserService
+{
+    Guid UserId { get; }
+    bool IsAuthenticated { get; }
+    bool IsInRole(string role);
+    bool HasAnyRole(params string[] roles);
+    Task<Guid?> GetDriverIdAsync(CancellationToken ct = default);
+    Task<Guid?> GetCustomerIdAsync(CancellationToken ct = default);
+}
+
 public interface IAuthService
 {
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<AuthResponse> RefreshTokenAsync(string refreshToken, CancellationToken ct = default);
     Task LogoutAsync(Guid userId, string? refreshToken, CancellationToken ct = default);
+    Task<string?> ForgotPasswordAsync(string email, CancellationToken ct = default);
+    Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default);
     Task<UserDto> GetCurrentUserAsync(Guid userId, CancellationToken ct = default);
 }
 
@@ -29,6 +41,12 @@ public interface IDeliveryService
     Task<DeliveryDto> FailDeliveryAsync(Guid id, FailDeliveryRequest request, Guid userId, CancellationToken ct = default);
     Task<IReadOnlyList<DeliveryEventDto>> GetHistoryAsync(Guid id, CancellationToken ct = default);
     Task SaveProofOfDeliveryAsync(Guid deliveryId, ProofOfDeliveryRequest request, CancellationToken ct = default);
+    Task<ProofOfDeliveryDto?> GetProofOfDeliveryAsync(Guid deliveryId, CancellationToken ct = default);
+}
+
+public interface IFileStorageService
+{
+    Task<string> UploadProofImageAsync(Stream fileStream, string fileName, string folder, CancellationToken ct = default);
 }
 
 public interface IRealtimeNotifier

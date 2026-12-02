@@ -1,17 +1,20 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using DeliveryPro.API.Hubs;
 using DeliveryPro.API.Middleware;
+using DeliveryPro.API.Services;
 using DeliveryPro.Application.Interfaces;
 using DeliveryPro.Infrastructure.Persistence;
 using DeliveryPro.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Bind to Render's PORT environment variable if provided
 var port = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(port))
 {
@@ -19,6 +22,8 @@ if (!string.IsNullOrWhiteSpace(port))
 }
 
 builder.Services.AddControllers();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -45,12 +50,22 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 // Database
-var connStr = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? "Server=localhost,1433;Database=DeliveryProDb;User Id=sa;Password=Your_Strong_Password123!;TrustServerCertificate=True;Encrypt=True";
+var connStr = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connStr))
+{
+    if (builder.Environment.IsDevelopment())
+    {
+        connStr = "Server=localhost,1433;Database=DeliveryProDb;User Id=sa;Password=Your_Strong_Password123!;TrustServerCertificate=True;Encrypt=True";
+    }
+    else
+    {
+        throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured outside Development.");
+    }
+}
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connStr));
 
-// Auth & JWT
-var signingKey = builder.Configuration["Jwt:SigningKey"] ?? "DeliveryPro_Dev_Fallback_SigningKey_ChangeInProd_32Chars!";
+// Auth & JWT (Fail startup outside Development if SigningKey is missing/weak)
+var signingKey = AuthService.ResolveSigningKey(builder.Configuration, builder.Environment);
 var issuer = builder.Configuration["Jwt:Issuer"] ?? "DeliveryPro.API";
 var audience = builder.Configuration["Jwt:Audience"] ?? "DeliveryPro.Clients";
 
@@ -84,7 +99,22 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR();
-builder.Services.AddHealthChecks();
+
+// Rate Limiting for authentication endpoints
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("auth", opt =>
+    {
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.PermitLimit = 10;
+        opt.QueueLimit = 0;
+    });
+});
+
+// Health Check with Database check
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database");
 
 // CORS
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
@@ -99,9 +129,11 @@ builder.Services.AddCors(options =>
 });
 
 // Application Services
+builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IDeliveryService, DeliveryService>();
+builder.Services.AddScoped<IFileStorageService, CloudinaryStorageService>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRNotifier>();
 builder.Services.AddScoped<IPushNotificationService, PushNotificationService>();
 
@@ -109,10 +141,14 @@ var app = builder.Build();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-app.UseSwagger();
-app.UseSwaggerUI();
+if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Swagger:Enabled"))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseCors("DefaultCors");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -121,17 +157,20 @@ app.MapControllers();
 app.MapHub<TrackingHub>("/hubs/tracking");
 app.MapHub<NotificationHub>("/hubs/notifications");
 
-// Apply migrations/seed in Development if SQL Server is reachable
-if (app.Environment.IsDevelopment())
+// Safe database migration & seed bootstrap
+using (var scope = app.Services.CreateScope())
 {
-    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     try
     {
         if (db.Database.IsRelational() && await db.Database.CanConnectAsync())
         {
-            await db.Database.EnsureCreatedAsync();
-            await DbSeeder.SeedAsync(db);
+            await db.Database.MigrateAsync();
+            await DbSeeder.EnsureRolesAsync(db);
+            if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Database:SeedDemoData"))
+            {
+                await DbSeeder.SeedAsync(db);
+            }
         }
     }
     catch
@@ -141,3 +180,24 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+public class DatabaseHealthCheck : IHealthCheck
+{
+    private readonly AppDbContext _db;
+    public DatabaseHealthCheck(AppDbContext db) => _db = db;
+
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
+    {
+        try
+        {
+            var canConnect = await _db.Database.CanConnectAsync(ct);
+            return canConnect
+                ? HealthCheckResult.Healthy("Database connection succeeded.")
+                : HealthCheckResult.Unhealthy("Cannot connect to database.");
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy("Database health check failed.", ex);
+        }
+    }
+}

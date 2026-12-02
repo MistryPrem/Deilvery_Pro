@@ -106,3 +106,32 @@ public class DashboardReportDto
     public int AvailableDrivers { get; set; }
     public int DriversOnDelivery { get; set; }
 }
+
+public class ProofOfDeliveryDto
+{
+    public Guid Id { get; set; }
+    public Guid DeliveryId { get; set; }
+    public string? PhotoUrl { get; set; }
+    public string? SignatureUrl { get; set; }
+    public string? RecipientName { get; set; }
+    public string? Notes { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public DateTime DeliveredAtUtc { get; set; }
+}
+
+public class DailyDeliveryPointDto
+{
+    public string Date { get; set; } = string.Empty;
+    public int Delivered { get; set; }
+    public int Failed { get; set; }
+}
+
+public class DeliveryAnalyticsDto
+{
+    public int TotalDeliveries { get; set; }
+    public int CompletedDeliveries { get; set; }
+    public int FailedDeliveries { get; set; }
+    public double SuccessRatePercent { get; set; }
+    public IReadOnlyList<DailyDeliveryPointDto> DailySeries { get; set; } = Array.Empty<DailyDeliveryPointDto>();
+}

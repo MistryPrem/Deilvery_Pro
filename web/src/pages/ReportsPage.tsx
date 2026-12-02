@@ -4,24 +4,35 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell,
 } from 'recharts';
 import { apiClient } from '../api/client';
-import { Button, Card, useToast } from '../components/customs';
-import type { DashboardReportDto, DeliveryDto, PagedResult } from '../types';
+import { Button, Card, Skeleton, useToast } from '../components/customs';
+import type { DashboardReportDto, DeliveryAnalyticsDto, DeliveryDto, PagedResult } from '../types';
+
+function escapeCsvCell(raw: string | number | undefined): string {
+  const str = String(raw ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 export function ReportsPage() {
   const [report, setReport] = useState<DashboardReportDto | null>(null);
+  const [analytics, setAnalytics] = useState<DeliveryAnalyticsDto | null>(null);
   const [deliveries, setDeliveries] = useState<DeliveryDto[]>([]);
+  const [loading, setLoading] = useState(true);
   const { showToast } = useToast();
 
   useEffect(() => {
     Promise.all([
       apiClient.get<DashboardReportDto>('/reports/dashboard'),
+      apiClient.get<DeliveryAnalyticsDto>('/reports/deliveries', { params: { days: 7 } }),
       apiClient.get<PagedResult<DeliveryDto>>('/deliveries', { params: { page: 1, pageSize: 100 } }),
     ])
-      .then(([repRes, delRes]) => {
+      .then(([repRes, analyticsRes, delRes]) => {
         setReport(repRes.data);
+        setAnalytics(analyticsRes.data);
         setDeliveries(delRes.data.items);
       })
-      .catch(() => {});
+      .catch(() => showToast('Failed to load analytics data.', 'error'))
+      .finally(() => setLoading(false));
   }, []);
 
   const handleExportCSV = () => {
@@ -31,32 +42,37 @@ export function ReportsPage() {
     }
     const headers = ['Order Number', 'Tracking Number', 'Customer', 'Driver', 'Vehicle', 'Delivery Address', 'Status'];
     const rows = deliveries.map((d) => [
-      d.orderNumber,
-      d.trackingNumber,
-      `"${d.customerName}"`,
-      `"${d.driverName || 'Unassigned'}"`,
-      `"${d.vehicleRegistration || '-'}"`,
-      `"${d.deliveryAddress.replace(/"/g, '""')}"`,
-      d.status,
+      escapeCsvCell(d.orderNumber),
+      escapeCsvCell(d.trackingNumber),
+      escapeCsvCell(d.customerName),
+      escapeCsvCell(d.driverName || 'Unassigned'),
+      escapeCsvCell(d.vehicleRegistration || '-'),
+      escapeCsvCell(d.deliveryAddress),
+      escapeCsvCell(d.status),
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvText = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `deliverypro-logistics-report-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.href = url;
+    link.download = `deliverypro-logistics-report-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
     showToast('CSV report downloaded.', 'success');
   };
+
+  if (loading) {
+    return <Card><Skeleton rows={6} /></Card>;
+  }
 
   const completed = report?.completedDeliveries ?? 0;
   const active = report?.activeDeliveries ?? 0;
   const failed = report?.failedDeliveries ?? 0;
   const pending = report?.pendingDeliveries ?? 0;
-  const total = (report?.totalOrders ?? 0) || 1;
-  const successRate = total > 0 ? ((completed / Math.max(1, completed + failed)) * 100).toFixed(1) : '100.0';
+  const successRate = analytics ? analytics.successRatePercent.toFixed(1) : '0.0';
 
   const pieData = [
     { name: 'Completed', value: completed, color: '#16a34a' },
@@ -65,15 +81,7 @@ export function ReportsPage() {
     { name: 'Failed / Return', value: failed, color: '#dc2626' },
   ];
 
-  const weeklyTrend = [
-    { day: 'Mon', delivered: 14, failed: 1 },
-    { day: 'Tue', delivered: 18, failed: 0 },
-    { day: 'Wed', delivered: 22, failed: 2 },
-    { day: 'Thu', delivered: 19, failed: 1 },
-    { day: 'Fri', delivered: 26, failed: 1 },
-    { day: 'Sat', delivered: 12, failed: 0 },
-    { day: 'Sun', delivered: 8, failed: 0 },
-  ];
+  const dailySeries = analytics?.dailySeries ?? [];
 
   return (
     <div style={{ display: 'grid', gap: '1.25rem' }}>
@@ -83,7 +91,7 @@ export function ReportsPage() {
             Reports & Analytics
           </h1>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-            Comprehensive logistics performance auditing, SLA compliance, and data exports
+            Live logistics metrics from the last 7 days and CSV data export
           </p>
         </div>
         <Button leftIcon={<Download size={16} />} onPress={handleExportCSV}>
@@ -94,12 +102,12 @@ export function ReportsPage() {
       <div className="grid-cards">
         <Card>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="card-title">Success Rate</span>
+            <span className="card-title">7-Day Success Rate</span>
             <CheckCircle size={18} color="var(--success)" />
           </div>
           <div className="card-value" style={{ color: 'var(--success)' }}>{successRate}%</div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-            On-time SLA target: 95.0%
+            Based on {analytics?.totalDeliveries ?? 0} deliveries in last 7 days
           </div>
         </Card>
 
@@ -110,7 +118,7 @@ export function ReportsPage() {
           </div>
           <div className="card-value">{completed}</div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-            Fulfilled with Proof of Delivery
+            Total delivered across all time
           </div>
         </Card>
 
@@ -121,18 +129,18 @@ export function ReportsPage() {
           </div>
           <div className="card-value" style={{ color: 'var(--danger)' }}>{failed}</div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-            Customer unavailable or damaged
+            Failed, unavailable, address issue, or returned
           </div>
         </Card>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem' }}>
-        <Card title="Weekly Fulfillment Cadence" subtitle="Delivered vs. failed parcel volume over the last 7 days">
+        <Card title="7-Day Delivery Trend" subtitle="Actual daily delivered vs. exception volume">
           <div style={{ width: '100%', height: 260 }}>
             <ResponsiveContainer>
-              <BarChart data={weeklyTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <BarChart data={dailySeries} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="day" stroke="var(--text-muted)" fontSize={12} tickLine={false} />
+                <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
                 <YAxis allowDecimals={false} stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
                 <Tooltip contentStyle={{ background: '#0f172a', borderRadius: '8px', color: '#fff', border: 'none', fontSize: '12px' }} />
                 <Bar dataKey="delivered" fill="#2563eb" name="Delivered" radius={[4, 4, 0, 0]} />
@@ -142,7 +150,7 @@ export function ReportsPage() {
           </div>
         </Card>
 
-        <Card title="Delivery State Allocation" subtitle="Proportion of active shipments by current milestone">
+        <Card title="Delivery State Allocation" subtitle="Proportion of shipments by current status">
           <div style={{ width: '100%', height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <ResponsiveContainer>
               <PieChart>

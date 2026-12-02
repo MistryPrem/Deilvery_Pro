@@ -18,9 +18,11 @@ import type { RootState } from '../../store';
 import type { AuthResponse } from '../../types';
 import { Badge, Button, Card, Modal, TextField, useToast } from '../../components/customs';
 
+const IS_DEV = typeof __DEV__ !== 'undefined' && __DEV__;
+
 export function LoginScreen() {
-  const [email, setEmail] = useState('driver@deliverypro.dev');
-  const [password, setPassword] = useState('Demo@12345!');
+  const [email, setEmail] = useState(IS_DEV ? 'driver@deliverypro.dev' : '');
+  const [password, setPassword] = useState(IS_DEV ? 'Demo@12345!' : '');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,6 +30,9 @@ export function LoginScreen() {
 
   const [showForgot, setShowForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
   const [forgotLoading, setForgotLoading] = useState(false);
 
   const isDark = useSelector((s: RootState) => s.theme.isDark);
@@ -36,6 +41,7 @@ export function LoginScreen() {
   const { showToast } = useToast();
 
   const handleFillDemo = () => {
+    if (!IS_DEV) return;
     setEmail('driver@deliverypro.dev');
     setPassword('Demo@12345!');
     setError('');
@@ -75,12 +81,42 @@ export function LoginScreen() {
     }
     setForgotLoading(true);
     try {
-      await mobileApi.post('/auth/forgot-password', { email: forgotEmail });
-      showToast('Reset instructions queued for your email.', 'success');
-      setShowForgot(false);
-      setForgotEmail('');
+      const { data } = await mobileApi.post<{ message: string; devResetToken?: string }>(
+        '/auth/forgot-password',
+        { email: forgotEmail },
+      );
+      if (IS_DEV && data.devResetToken) {
+        setResetToken(data.devResetToken);
+      }
+      showToast(data.message, 'success');
+      setResetStep('confirm');
     } catch {
       showToast('Could not reach server for password reset.', 'error');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleResetConfirm = async () => {
+    if (!resetToken.trim() || newPassword.length < 8) {
+      showToast('Enter reset token and new password (min 8 chars).', 'warning');
+      return;
+    }
+    setForgotLoading(true);
+    try {
+      await mobileApi.post('/auth/reset-password', {
+        email: forgotEmail,
+        token: resetToken.trim(),
+        newPassword,
+      });
+      showToast('Password reset successfully. Please sign in.', 'success');
+      setShowForgot(false);
+      setResetStep('request');
+      setForgotEmail('');
+      setResetToken('');
+      setNewPassword('');
+    } catch {
+      showToast('Invalid or expired reset token.', 'error');
     } finally {
       setForgotLoading(false);
     }
@@ -113,19 +149,21 @@ export function LoginScreen() {
         <Card style={styles.formCard}>
           <Text style={[styles.formTitle, { color: palette.text }]}>Driver Sign In</Text>
 
-          <Button
-            title="⚡ Tap to Fill Demo Driver Account"
-            variant="outline"
-            size="sm"
-            fullWidth
-            onPress={handleFillDemo}
-            style={{ marginBottom: 16 }}
-          />
+          {IS_DEV && (
+            <Button
+              title="⚡ Tap to Fill Demo Driver Account"
+              variant="outline"
+              size="sm"
+              fullWidth
+              onPress={handleFillDemo}
+              style={{ marginBottom: 16 }}
+            />
+          )}
 
           <TextField
             label="Driver Email"
             required
-            placeholder="driver@deliverypro.dev"
+            placeholder="driver@company.com"
             keyboardType="email-address"
             autoCapitalize="none"
             value={email}
@@ -144,7 +182,7 @@ export function LoginScreen() {
             error={passwordError}
           />
 
-          <TouchableOpacity onPress={() => setShowForgot(true)} style={styles.forgotLink}>
+          <TouchableOpacity onPress={() => { setResetStep('request'); setShowForgot(true); }} style={styles.forgotLink}>
             <Text style={{ color: palette.primary, fontSize: 13, fontWeight: '700' }}>
               Forgot password?
             </Text>
@@ -166,7 +204,7 @@ export function LoginScreen() {
           />
 
           <Text style={[styles.securityFootnote, { color: palette.textMuted }]}>
-            Encrypted Keychain storage • Offline sync ready
+            Encrypted Keychain storage • SQLite offline sync ready
           </Text>
         </Card>
       </ScrollView>
@@ -174,28 +212,63 @@ export function LoginScreen() {
       <Modal
         visible={showForgot}
         onClose={() => setShowForgot(false)}
-        title="Reset Password"
-        subtitle="Enter your registered driver email to receive reset instructions."
+        title={resetStep === 'request' ? 'Reset Password' : 'Enter Reset Token'}
+        subtitle={
+          resetStep === 'request'
+            ? 'Enter your registered driver email to request a reset token.'
+            : 'Provide the reset token and choose a new password.'
+        }
         footer={
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
-              <Button title="Cancel" variant="secondary" fullWidth onPress={() => setShowForgot(false)} />
+              <Button
+                title={resetStep === 'request' ? 'Cancel' : 'Back'}
+                variant="secondary"
+                fullWidth
+                onPress={() => (resetStep === 'request' ? setShowForgot(false) : setResetStep('request'))}
+              />
             </View>
             <View style={{ flex: 1 }}>
-              <Button title="Send Link" variant="primary" fullWidth loading={forgotLoading} onPress={handleForgotSubmit} />
+              <Button
+                title={resetStep === 'request' ? 'Request Token' : 'Reset Password'}
+                variant="primary"
+                fullWidth
+                loading={forgotLoading}
+                onPress={resetStep === 'request' ? handleForgotSubmit : handleResetConfirm}
+              />
             </View>
           </View>
         }
       >
-        <TextField
-          label="Driver Email"
-          required
-          keyboardType="email-address"
-          autoCapitalize="none"
-          placeholder="driver@deliverypro.dev"
-          value={forgotEmail}
-          onChangeText={setForgotEmail}
-        />
+        {resetStep === 'request' ? (
+          <TextField
+            label="Driver Email"
+            required
+            keyboardType="email-address"
+            autoCapitalize="none"
+            placeholder="driver@company.com"
+            value={forgotEmail}
+            onChangeText={setForgotEmail}
+          />
+        ) : (
+          <>
+            <TextField
+              label="Reset Token"
+              required
+              placeholder="Paste reset token"
+              value={resetToken}
+              onChangeText={setResetToken}
+            />
+            <TextField
+              label="New Password"
+              required
+              secureTextEntry
+              placeholder="Minimum 8 characters"
+              value={newPassword}
+              onChangeText={setNewPassword}
+            />
+          </>
+        )}
       </Modal>
     </KeyboardAvoidingView>
   );

@@ -3,6 +3,7 @@ using DeliveryPro.Application.DTOs;
 using DeliveryPro.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace DeliveryPro.API.Controllers;
 
@@ -16,6 +17,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request, CancellationToken ct)
         => Ok(await _authService.LoginAsync(request, ct));
 
@@ -35,13 +37,24 @@ public class AuthController : ControllerBase
 
     [HttpPost("forgot-password")]
     [AllowAnonymous]
-    public IActionResult ForgotPassword([FromBody] ForgotPasswordRequest request)
-        => Ok(new { message = "If an account exists for that email, reset instructions have been queued." });
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken ct)
+    {
+        var devToken = await _authService.ForgotPasswordAsync(request.Email, ct);
+        return Ok(new
+        {
+            message = "If an account exists for that email, reset instructions have been processed.",
+            devResetToken = devToken
+        });
+    }
 
     [HttpPost("reset-password")]
     [AllowAnonymous]
-    public IActionResult ResetPassword([FromBody] ResetPasswordRequest request)
-        => Ok(new { message = "Password reset processed." });
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request, CancellationToken ct)
+    {
+        await _authService.ResetPasswordAsync(request, ct);
+        return Ok(new { message = "Password has been reset successfully." });
+    }
 
     [HttpGet("me")]
     [Authorize]

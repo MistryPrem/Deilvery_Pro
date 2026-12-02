@@ -2,9 +2,9 @@ name: DeliveryPro CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, develop ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
 
 jobs:
   backend:
@@ -28,10 +28,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install & Build Web
+      - name: Install, Lint, Test & Build Web
         working-directory: web
         run: |
           npm ci
+          npm run lint
+          npm test
           npm run build
 
   mobile:
@@ -41,8 +43,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install & Typecheck Mobile
+      - name: Install, Lint, Typecheck & Test Mobile
         working-directory: mobile
         run: |
           npm ci
+          npm run lint
           npx tsc --noEmit
+          npm test -- --watchAll=false

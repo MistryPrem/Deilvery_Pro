@@ -12,3 +12,4 @@ export { ConfirmDialog } from './ConfirmDialog';
 export { ToastProvider, useToast } from './Toast';
 export { EmptyState } from './EmptyState';
 export { Skeleton } from './Skeleton';
+export { SignaturePad, type SignaturePoint } from './SignaturePad';

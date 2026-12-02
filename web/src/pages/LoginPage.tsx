@@ -8,9 +8,11 @@ import { setCredentials } from '../store/authSlice';
 import { Button, Modal, TextField, useToast } from '../components/customs';
 import type { AuthResponse } from '../types';
 
+const IS_DEV = import.meta.env.DEV;
+
 export function LoginPage() {
-  const [email, setEmail] = useState('admin@deliverypro.dev');
-  const [password, setPassword] = useState('Demo@12345!');
+  const [email, setEmail] = useState(IS_DEV ? 'admin@deliverypro.dev' : '');
+  const [password, setPassword] = useState(IS_DEV ? 'Demo@12345!' : '');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -18,6 +20,9 @@ export function LoginPage() {
 
   const [showForgot, setShowForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
   const [forgotLoading, setForgotLoading] = useState(false);
 
   const dispatch = useDispatch();
@@ -25,6 +30,7 @@ export function LoginPage() {
   const { showToast } = useToast();
 
   const handleRoleSelect = (roleEmail: string) => {
+    if (!IS_DEV) return;
     setEmail(roleEmail);
     setPassword('Demo@12345!');
     setError('');
@@ -64,12 +70,44 @@ export function LoginPage() {
     }
     setForgotLoading(true);
     try {
-      await apiClient.post('/auth/forgot-password', { email: forgotEmail });
-      showToast('If an account exists for that email, reset instructions were sent.', 'success');
-      setShowForgot(false);
-      setForgotEmail('');
+      const { data } = await apiClient.post<{ message: string; devResetToken?: string }>(
+        '/auth/forgot-password',
+        { email: forgotEmail },
+      );
+      if (IS_DEV && data.devResetToken) {
+        setResetToken(data.devResetToken);
+      }
+      showToast(data.message, 'success');
+      setResetStep('confirm');
     } catch {
       showToast('Unable to process password reset right now.', 'error');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleResetConfirm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetToken.trim() || newPassword.length < 8) {
+      showToast('Enter the reset token and a new password (min 8 characters).', 'warning');
+      return;
+    }
+    setForgotLoading(true);
+    try {
+      await apiClient.post('/auth/reset-password', {
+        email: forgotEmail,
+        token: resetToken.trim(),
+        newPassword,
+      });
+      showToast('Password has been reset. You can now sign in.', 'success');
+      setShowForgot(false);
+      setResetStep('request');
+      setForgotEmail('');
+      setResetToken('');
+      setNewPassword('');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Invalid or expired reset token.';
+      showToast(msg, 'error');
     } finally {
       setForgotLoading(false);
     }
@@ -103,31 +141,33 @@ export function LoginPage() {
             Sign In to Console
           </h2>
           <p style={{ fontSize: '0.825rem', color: 'var(--text-muted)', marginBottom: '1.15rem' }}>
-            Select a preset demo role or enter your credentials.
+            {IS_DEV ? 'Select a preset demo role or enter your credentials.' : 'Enter your work credentials to continue.'}
           </p>
 
-          <div style={{ marginBottom: '1.25rem' }}>
-            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Quick Demo Accounts:
-            </span>
-            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.45rem' }}>
-              {[
-                { label: 'Admin', email: 'admin@deliverypro.dev' },
-                { label: 'Dispatcher', email: 'dispatcher@deliverypro.dev' },
-                { label: 'SuperAdmin', email: 'superadmin@deliverypro.dev' },
-                { label: 'Customer', email: 'customer@deliverypro.dev' },
-              ].map((role) => (
-                <Button
-                  key={role.label}
-                  size="sm"
-                  variant={email === role.email ? 'primary' : 'secondary'}
-                  onPress={() => handleRoleSelect(role.email)}
-                >
-                  {role.label}
-                </Button>
-              ))}
+          {IS_DEV && (
+            <div style={{ marginBottom: '1.25rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Quick Demo Accounts (Dev Only):
+              </span>
+              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.45rem' }}>
+                {[
+                  { label: 'Admin', email: 'admin@deliverypro.dev' },
+                  { label: 'Dispatcher', email: 'dispatcher@deliverypro.dev' },
+                  { label: 'SuperAdmin', email: 'superadmin@deliverypro.dev' },
+                  { label: 'Customer', email: 'customer@deliverypro.dev' },
+                ].map((role) => (
+                  <Button
+                    key={role.label}
+                    size="sm"
+                    variant={email === role.email ? 'primary' : 'secondary'}
+                    onPress={() => handleRoleSelect(role.email)}
+                  >
+                    {role.label}
+                  </Button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <form onSubmit={handleSubmit} noValidate>
             <TextField
@@ -153,7 +193,7 @@ export function LoginPage() {
             />
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.35rem', marginBottom: '1rem' }}>
-              <button type="button" className="dp-link-btn" onClick={() => setShowForgot(true)}>
+              <button type="button" className="dp-link-btn" onClick={() => { setResetStep('request'); setShowForgot(true); }}>
                 Forgot password?
               </button>
             </div>
@@ -194,25 +234,54 @@ export function LoginPage() {
       <Modal
         visible={showForgot}
         onClose={() => setShowForgot(false)}
-        title="Reset Password"
-        subtitle="Enter your account email and we will queue password reset instructions."
+        title={resetStep === 'request' ? 'Reset Password' : 'Enter Reset Token'}
+        subtitle={
+          resetStep === 'request'
+            ? 'Enter your account email to generate a single-use password reset token.'
+            : 'Provide the reset token and choose a new password (min 8 characters).'
+        }
         maxWidth="440px"
       >
-        <form onSubmit={handleForgotSubmit}>
-          <TextField
-            label="Account Email"
-            type="email"
-            required
-            value={forgotEmail}
-            onChangeText={setForgotEmail}
-            placeholder="name@company.com"
-            leftIcon={<Mail size={15} />}
-          />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-            <Button variant="secondary" onPress={() => setShowForgot(false)}>Cancel</Button>
-            <Button type="submit" loading={forgotLoading}>Send Reset Link</Button>
-          </div>
-        </form>
+        {resetStep === 'request' ? (
+          <form onSubmit={handleForgotSubmit}>
+            <TextField
+              label="Account Email"
+              type="email"
+              required
+              value={forgotEmail}
+              onChangeText={setForgotEmail}
+              placeholder="name@company.com"
+              leftIcon={<Mail size={15} />}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <Button variant="secondary" onPress={() => setShowForgot(false)}>Cancel</Button>
+              <Button type="submit" loading={forgotLoading}>Request Token</Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleResetConfirm}>
+            <TextField
+              label="Reset Token"
+              required
+              value={resetToken}
+              onChangeText={setResetToken}
+              placeholder="Paste reset token"
+            />
+            <TextField
+              label="New Password"
+              type="password"
+              secureTextEntry
+              required
+              value={newPassword}
+              onChangeText={setNewPassword}
+              placeholder="Minimum 8 characters"
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <Button variant="secondary" onPress={() => setResetStep('request')}>Back</Button>
+              <Button type="submit" loading={forgotLoading}>Reset Password</Button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

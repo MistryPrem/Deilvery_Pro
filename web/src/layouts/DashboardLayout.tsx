@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import type { RootState } from '../store';
 import { logout } from '../store/authSlice';
+import { apiClient } from '../api/client';
 import { Badge, Button, ConfirmDialog } from '../components/customs';
 
 export function DashboardLayout() {
@@ -33,8 +34,14 @@ export function DashboardLayout() {
   const isCustomer = roles.includes('Customer');
   const primaryRole = roles[0] || 'User';
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setConfirmLogout(false);
+    const refreshToken = localStorage.getItem('dp_refresh_token');
+    try {
+      await apiClient.post('/auth/logout', { refreshToken });
+    } catch {
+      // Proceed with local logout even if network call fails
+    }
     dispatch(logout());
     navigate('/login');
   };
@@ -172,10 +179,6 @@ export function DashboardLayout() {
               title="Notifications"
             >
               <Bell size={18} />
-              <span style={{
-                position: 'absolute', top: '-2px', right: '-2px',
-                width: '6px', height: '6px', borderRadius: '50%', background: '#ef4444',
-              }} />
             </button>
           </div>
         </header>

@@ -102,3 +102,36 @@ export interface DashboardReportDto {
   availableDrivers: number;
   driversOnDelivery: number;
 }
+
+export interface DailyDeliveryPointDto {
+  date: string;
+  delivered: number;
+  failed: number;
+}
+
+export interface DeliveryAnalyticsDto {
+  totalDeliveries: number;
+  completedDeliveries: number;
+  failedDeliveries: number;
+  successRatePercent: number;
+  dailySeries: DailyDeliveryPointDto[];
+}
+
+export interface DeliveryEventDto {
+  id: string;
+  status: number;
+  notes?: string;
+  createdAtUtc: string;
+}
+
+export interface ProofOfDeliveryDto {
+  id: string;
+  deliveryId: string;
+  photoUrl?: string;
+  signatureUrl?: string;
+  recipientName?: string;
+  notes?: string;
+  latitude?: number;
+  longitude?: number;
+  deliveredAtUtc: string;
+}

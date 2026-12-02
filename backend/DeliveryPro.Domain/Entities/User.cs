@@ -10,10 +10,14 @@ public class User : BaseEntity
     public string? PhoneNumber { get; set; }
     public string? ProfileImageUrl { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool MustChangePassword { get; set; }
+    public int FailedLoginCount { get; set; }
+    public DateTime? LockoutEndUtc { get; set; }
     public string? FcmDeviceToken { get; set; }
 
     public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
+    public ICollection<PasswordResetToken> PasswordResetTokens { get; set; } = new List<PasswordResetToken>();
     public Driver? DriverProfile { get; set; }
     public Customer? CustomerProfile { get; set; }
 }
@@ -37,6 +41,7 @@ public class RefreshToken : BaseEntity
 {
     public Guid UserId { get; set; }
     public User User { get; set; } = null!;
+    public Guid TokenFamilyId { get; set; } = Guid.NewGuid();
     public string TokenHash { get; set; } = string.Empty;
     public DateTime ExpiresAtUtc { get; set; }
     public DateTime? RevokedAtUtc { get; set; }
@@ -44,6 +49,16 @@ public class RefreshToken : BaseEntity
     public bool IsExpired => DateTime.UtcNow >= ExpiresAtUtc;
     public bool IsRevoked => RevokedAtUtc.HasValue;
     public bool IsActive => !IsRevoked && !IsExpired;
+}
+
+public class PasswordResetToken : BaseEntity
+{
+    public Guid UserId { get; set; }
+    public User User { get; set; } = null!;
+    public string TokenHash { get; set; } = string.Empty;
+    public DateTime ExpiresAtUtc { get; set; }
+    public DateTime? UsedAtUtc { get; set; }
+    public bool IsUsable => !UsedAtUtc.HasValue && DateTime.UtcNow < ExpiresAtUtc;
 }
 
 public class AuditLog : BaseEntity

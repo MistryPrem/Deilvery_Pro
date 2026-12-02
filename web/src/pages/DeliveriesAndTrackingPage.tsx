@@ -6,7 +6,16 @@ import { createTrackingConnection } from '../services/signalrService';
 import {
   Badge, Button, Card, DateTimePicker, EmptyState, LiveTrackingMap, Modal, SelectField, TextField, useToast,
 } from '../components/customs';
-import type { DeliveryDto, DriverDto, DriverLocationDto, OrderDto, PagedResult, VehicleDto } from '../types';
+import type {
+  DeliveryDto,
+  DeliveryEventDto,
+  DriverDto,
+  DriverLocationDto,
+  OrderDto,
+  PagedResult,
+  ProofOfDeliveryDto,
+  VehicleDto,
+} from '../types';
 
 export function DeliveriesAndTrackingPage() {
   const [deliveries, setDeliveries] = useState<DeliveryDto[]>([]);
@@ -19,6 +28,8 @@ export function DeliveriesAndTrackingPage() {
 
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedDelivery, setSelectedDelivery] = useState<DeliveryDto | null>(null);
+  const [historyEvents, setHistoryEvents] = useState<DeliveryEventDto[]>([]);
+  const [deliveryPod, setDeliveryPod] = useState<ProofOfDeliveryDto | null>(null);
 
   const [orderId, setOrderId] = useState('');
   const [driverId, setDriverId] = useState('');
@@ -106,6 +117,18 @@ export function DeliveriesAndTrackingPage() {
     } finally {
       setAssigning(false);
     }
+  };
+
+  const openDeliveryTimeline = (delivery: DeliveryDto) => {
+    setSelectedDelivery(delivery);
+    setHistoryEvents([]);
+    setDeliveryPod(null);
+    apiClient.get<DeliveryEventDto[]>(`/deliveries/${delivery.id}/history`)
+      .then((res) => setHistoryEvents(res.data))
+      .catch(() => {});
+    apiClient.get<ProofOfDeliveryDto>(`/deliveries/${delivery.id}/proof`)
+      .then((res) => setDeliveryPod(res.data))
+      .catch(() => {});
   };
 
   const getStatusBadge = (st: number) => {
@@ -258,7 +281,7 @@ export function DeliveriesAndTrackingPage() {
                   </td>
                   <td>{getStatusBadge(d.status)}</td>
                   <td style={{ textAlign: 'right' }}>
-                    <Button size="sm" variant="secondary" onPress={() => setSelectedDelivery(d)}>
+                    <Button size="sm" variant="secondary" onPress={() => openDeliveryTimeline(d)}>
                       View Timeline
                     </Button>
                   </td>
@@ -289,39 +312,48 @@ export function DeliveriesAndTrackingPage() {
               </div>
             </div>
 
+            {selectedDelivery.failureReason && (
+              <div style={{ padding: '0.75rem', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontSize: '0.84rem', marginBottom: '1rem' }}>
+                <strong>Exception Reason:</strong> {selectedDelivery.failureReason}
+              </div>
+            )}
+
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              {[
-                { step: 1, label: 'Assigned' },
-                { step: 2, label: 'Accepted by Driver' },
-                { step: 3, label: 'Reached Pickup Location' },
-                { step: 4, label: 'Packages Picked Up' },
-                { step: 5, label: 'In Transit' },
-                { step: 6, label: 'Reached Destination' },
-                { step: 7, label: 'Delivered (Proof Captured)' },
-              ].map((item) => {
-                const isDone = selectedDelivery.status >= item.step;
-                const isCurrent = selectedDelivery.status === item.step;
-                return (
-                  <div key={item.step} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              {historyEvents.length === 0 ? (
+                <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No event history recorded.</p>
+              ) : (
+                historyEvents.map((ev) => (
+                  <div key={ev.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--border)' }}>
                     <div style={{
-                      width: '22px', height: '22px', borderRadius: '50%',
-                      background: isDone ? 'var(--success)' : 'var(--surface-subtle)',
-                      color: isDone ? '#fff' : 'var(--text-muted)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700,
-                    }}>
-                      {isDone ? '✓' : item.step}
+                      width: '10px', height: '10px', borderRadius: '50%', marginTop: '5px',
+                      background: ev.status >= 8 ? 'var(--danger)' : ev.status === 7 ? 'var(--success)' : 'var(--primary)',
+                    }} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        {getStatusBadge(ev.status)}
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          {new Date(ev.createdAtUtc).toLocaleString()}
+                        </span>
+                      </div>
+                      {ev.notes && <p style={{ fontSize: '0.82rem', color: 'var(--text)', marginTop: '0.25rem' }}>{ev.notes}</p>}
                     </div>
-                    <span style={{
-                      fontSize: '0.85rem',
-                      fontWeight: isCurrent ? 700 : 500,
-                      color: isCurrent ? 'var(--primary)' : isDone ? 'var(--text)' : 'var(--text-muted)',
-                    }}>
-                      {item.label} {isCurrent && '(Current Phase)'}
-                    </span>
                   </div>
-                );
-              })}
+                ))
+              )}
             </div>
+
+            {deliveryPod && (
+              <div style={{ marginTop: '1rem', padding: '0.85rem', borderRadius: '10px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '0.35rem' }}>Proof of Delivery</div>
+                {deliveryPod.recipientName && <div style={{ fontSize: '0.82rem' }}>Recipient: <strong>{deliveryPod.recipientName}</strong></div>}
+                {deliveryPod.notes && <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{deliveryPod.notes}</div>}
+                {deliveryPod.photoUrl && (
+                  <a href={deliveryPod.photoUrl} target="_blank" rel="noreferrer" style={{ fontSize: '0.8rem', color: 'var(--primary)', display: 'inline-block', marginTop: '0.35rem' }}>
+                    View Uploaded POD Photo
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Modal>

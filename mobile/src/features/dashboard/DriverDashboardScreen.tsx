@@ -4,7 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import NetInfo from '@react-native-community/netinfo';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getPalette, RADII } from '@shared/theme/tokens';
-import { clearTokens, mobileApi } from '../../api/client';
+import { logoutFromServer, mobileApi } from '../../api/client';
 import { flushOfflineQueue, getPendingQueueCount } from '../../database/offlineQueue';
 import { signOut } from '../../store/authSlice';
 import { toggleTheme } from '../../store/themeSlice';
@@ -35,44 +35,46 @@ export function DriverDashboardScreen({ navigation }: Props) {
       .catch(() => {});
   };
 
+  const refreshQueueCount = async () => {
+    setPendingSync(await getPendingQueueCount());
+  };
+
   useEffect(() => {
     loadDeliveries();
+    void refreshQueueCount();
 
     const unsub = NetInfo.addEventListener((state) => {
       const online = Boolean(state.isConnected);
       setIsOnline(online);
-      if (online && getPendingQueueCount() > 0) {
-        void handleManualSync();
-      }
+      void refreshQueueCount();
     });
 
-    setPendingSync(getPendingQueueCount());
     return () => unsub();
   }, []);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    setPendingSync(getPendingQueueCount());
+    await refreshQueueCount();
     loadDeliveries();
     setRefreshing(false);
   };
 
   const handleManualSync = async () => {
-    if (getPendingQueueCount() === 0) {
+    if ((await getPendingQueueCount()) === 0) {
       showToast('All delivery updates are already synced.', 'info');
       return;
     }
     setSyncing(true);
     const result = await flushOfflineQueue();
     setSyncing(false);
-    setPendingSync(getPendingQueueCount());
+    await refreshQueueCount();
     loadDeliveries();
-    showToast(`Synced ${result.synced} queued events to backend.`, 'success', 'Sync Complete');
+    showToast(`Synced ${result.synced} events (${result.dropped} rejected).`, 'success', 'Sync Complete');
   };
 
   const handleLogoutConfirm = async () => {
     setConfirmLogout(false);
-    await clearTokens();
+    await logoutFromServer();
     dispatch(signOut());
   };
 
@@ -147,26 +149,6 @@ export function DriverDashboardScreen({ navigation }: Props) {
               <Text style={[styles.actionTitle, { color: palette.text }]}>My Assigned Deliveries</Text>
               <Text style={[styles.actionSub, { color: palette.textMuted }]}>
                 Filter by date & status, update milestones, and capture POD
-              </Text>
-            </View>
-            <Text style={[styles.arrowIcon, { color: palette.textMuted }]}>›</Text>
-          </View>
-        </Card>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        onPress={() => showToast('Package PKG-DP-100001-A barcode verified.', 'success', 'Scan Complete')}
-        activeOpacity={0.75}
-      >
-        <Card style={styles.actionCard}>
-          <View style={styles.actionRow}>
-            <View style={[styles.actionIconBox, { backgroundColor: palette.warningSubtle }]}>
-              <Text style={{ fontSize: 20 }}>📷</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.actionTitle, { color: palette.text }]}>Scan Package Barcode</Text>
-              <Text style={[styles.actionSub, { color: palette.textMuted }]}>
-                Verify package pickup or destination arrival
               </Text>
             </View>
             <Text style={[styles.arrowIcon, { color: palette.textMuted }]}>›</Text>

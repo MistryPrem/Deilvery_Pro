@@ -17,3 +17,19 @@ jest.mock('@react-native-community/geolocation', () => ({
   watchPosition: jest.fn(() => 1),
   clearWatch: jest.fn(),
 }));
+
+jest.mock('react-native-sqlite-storage', () => ({
+  enablePromise: jest.fn(),
+  openDatabase: jest.fn(() =>
+    Promise.resolve({
+      executeSql: jest.fn(() =>
+        Promise.resolve([{ rows: { length: 0, item: () => ({ cnt: 0 }) } }]),
+      ),
+    }),
+  ),
+}));
+
+jest.mock('react-native-image-picker', () => ({
+  launchCamera: jest.fn(() => Promise.resolve({ didCancel: true })),
+  launchImageLibrary: jest.fn(() => Promise.resolve({ didCancel: true })),
+}));

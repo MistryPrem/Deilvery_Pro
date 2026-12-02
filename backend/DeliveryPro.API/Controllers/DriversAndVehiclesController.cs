@@ -1,4 +1,5 @@
 using DeliveryPro.Application.DTOs;
+using DeliveryPro.Application.Interfaces;
 using DeliveryPro.Domain.Entities;
 using DeliveryPro.Domain.Enums;
 using DeliveryPro.Domain.Exceptions;
@@ -16,9 +17,16 @@ namespace DeliveryPro.API.Controllers;
 public class DriversController : ControllerBase
 {
     private readonly AppDbContext _db;
-    public DriversController(AppDbContext db) => _db = db;
+    private readonly ICurrentUserService _currentUser;
+
+    public DriversController(AppDbContext db, ICurrentUserService currentUser)
+    {
+        _db = db;
+        _currentUser = currentUser;
+    }
 
     [HttpGet]
+    [Authorize(Roles = "SuperAdmin,Admin,Dispatcher")]
     public async Task<ActionResult<IReadOnlyList<DriverDto>>> GetAll(CancellationToken ct)
     {
         var list = await _db.Drivers.Include(d => d.User).Include(d => d.AssignedVehicle).AsNoTracking()
@@ -43,15 +51,25 @@ public class DriversController : ControllerBase
     [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<ActionResult<DriverDto>> Create([FromBody] CreateDriverRequest request, CancellationToken ct)
     {
+        var email = request.Email.Trim().ToLowerInvariant();
+        var license = request.LicenseNumber.Trim().ToUpperInvariant();
+
+        if (await _db.Users.AnyAsync(u => u.Email == email, ct))
+            throw new DomainException("A user with this email already exists.", 409);
+
+        if (await _db.Drivers.AnyAsync(d => d.LicenseNumber == license, ct))
+            throw new DomainException("A driver with this license number already exists.", 409);
+
         var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == "DeliveryDriver", ct)
             ?? throw new DomainException("DeliveryDriver role not found.", 500);
 
         var user = new User
         {
-            FullName = request.FullName,
-            Email = request.Email.Trim().ToLowerInvariant(),
+            FullName = request.FullName.Trim(),
+            Email = email,
             PhoneNumber = request.PhoneNumber,
-            IsActive = true
+            IsActive = true,
+            MustChangePassword = true
         };
         user.PasswordHash = new PasswordHasher<User>().HashPassword(user, request.Password);
         user.UserRoles.Add(new Domain.Entities.UserRole { User = user, Role = role });
@@ -59,7 +77,7 @@ public class DriversController : ControllerBase
         var driver = new Driver
         {
             User = user,
-            LicenseNumber = request.LicenseNumber,
+            LicenseNumber = license,
             LicenseExpiryUtc = request.LicenseExpiryUtc,
             AssignedVehicleId = request.AssignedVehicleId
         };
@@ -86,6 +104,13 @@ public class DriversController : ControllerBase
     [Authorize(Roles = "SuperAdmin,Admin,Dispatcher,DeliveryDriver")]
     public async Task<IActionResult> SetAvailability(Guid id, [FromBody] bool isAvailable, CancellationToken ct)
     {
+        if (_currentUser.IsInRole("DeliveryDriver") && !_currentUser.HasAnyRole("SuperAdmin", "Admin", "Dispatcher"))
+        {
+            var ownDriverId = await _currentUser.GetDriverIdAsync(ct);
+            if (ownDriverId != id)
+                throw new DomainException("Drivers may only update their own availability.", 403);
+        }
+
         var driver = await _db.Drivers.FirstOrDefaultAsync(d => d.Id == id, ct)
             ?? throw new DomainException("Driver not found.", 404);
         driver.IsAvailable = isAvailable;
@@ -97,7 +122,7 @@ public class DriversController : ControllerBase
 
 [ApiController]
 [Route("api/v1/vehicles")]
-[Authorize]
+[Authorize(Roles = "SuperAdmin,Admin,Dispatcher")]
 public class VehiclesController : ControllerBase
 {
     private readonly AppDbContext _db;
@@ -125,12 +150,16 @@ public class VehiclesController : ControllerBase
     [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<ActionResult<VehicleDto>> Create([FromBody] CreateVehicleRequest request, CancellationToken ct)
     {
+        var reg = request.RegistrationNumber.Trim().ToUpperInvariant();
+        if (await _db.Vehicles.AnyAsync(v => v.RegistrationNumber == reg, ct))
+            throw new DomainException("A vehicle with this registration number already exists.", 409);
+
         var v = new Vehicle
         {
-            RegistrationNumber = request.RegistrationNumber.Trim().ToUpperInvariant(),
-            Make = request.Make,
-            Model = request.Model,
-            VehicleType = request.VehicleType,
+            RegistrationNumber = reg,
+            Make = request.Make.Trim(),
+            Model = request.Model.Trim(),
+            VehicleType = request.VehicleType.Trim(),
             CapacityKg = request.CapacityKg
         };
         _db.Vehicles.Add(v);
@@ -149,9 +178,11 @@ public class VehiclesController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/status")]
-    [Authorize(Roles = "SuperAdmin,Admin,Dispatcher")]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] VehicleStatus status, CancellationToken ct)
     {
+        if (!Enum.IsDefined(status))
+            throw new DomainException("Invalid vehicle status value.", 400);
+
         var v = await _db.Vehicles.FirstOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new DomainException("Vehicle not found.", 404);
         v.Status = status;
@@ -163,7 +194,7 @@ public class VehiclesController : ControllerBase
 
 [ApiController]
 [Route("api/v1/customers")]
-[Authorize]
+[Authorize(Roles = "SuperAdmin,Admin,Dispatcher")]
 public class CustomersController : ControllerBase
 {
     private readonly AppDbContext _db;
@@ -189,12 +220,16 @@ public class CustomersController : ControllerBase
     [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<ActionResult<CustomerDto>> Create([FromBody] CreateCustomerRequest request, CancellationToken ct)
     {
+        var email = request.Email.Trim().ToLowerInvariant();
+        if (await _db.Customers.AnyAsync(c => c.Email == email, ct))
+            throw new DomainException("A customer with this email already exists.", 409);
+
         var c = new Customer
         {
-            CompanyName = request.CompanyName,
-            ContactName = request.ContactName,
-            Email = request.Email,
-            PhoneNumber = request.PhoneNumber
+            CompanyName = request.CompanyName.Trim(),
+            ContactName = request.ContactName.Trim(),
+            Email = email,
+            PhoneNumber = request.PhoneNumber.Trim()
         };
         _db.Customers.Add(c);
         await _db.SaveChangesAsync(ct);

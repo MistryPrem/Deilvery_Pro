@@ -7,21 +7,40 @@ namespace DeliveryPro.Infrastructure.Persistence;
 
 public static class DbSeeder
 {
-    public static async Task SeedAsync(AppDbContext db)
+    public static async Task EnsureRolesAsync(AppDbContext db, CancellationToken ct = default)
     {
-        if (await db.Roles.AnyAsync()) return;
-
-        var roles = new[]
+        var requiredRoles = new (string Name, string Description)[]
         {
-            new Role { Name = "SuperAdmin", Description = "Full system access" },
-            new Role { Name = "Admin", Description = "Company administration" },
-            new Role { Name = "Dispatcher", Description = "Delivery assignment and monitoring" },
-            new Role { Name = "DeliveryDriver", Description = "Mobile delivery execution" },
-            new Role { Name = "Customer", Description = "Order tracking" }
+            ("SuperAdmin", "Full system access"),
+            ("Admin", "Company administration"),
+            ("Dispatcher", "Delivery assignment and monitoring"),
+            ("DeliveryDriver", "Mobile delivery execution"),
+            ("Customer", "Order tracking")
         };
-        db.Roles.AddRange(roles);
-        await db.SaveChangesAsync();
 
+        var existingNames = await db.Roles.Select(r => r.Name).ToListAsync(ct);
+        var added = false;
+        foreach (var (name, desc) in requiredRoles)
+        {
+            if (!existingNames.Contains(name))
+            {
+                db.Roles.Add(new Role { Name = name, Description = desc });
+                added = true;
+            }
+        }
+
+        if (added)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    public static async Task SeedAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        await EnsureRolesAsync(db, ct);
+        if (await db.Users.AnyAsync(ct)) return;
+
+        var roles = await db.Roles.ToListAsync(ct);
         var hasher = new PasswordHasher<User>();
 
         User CreateUser(string name, string email, string password, string roleName)
@@ -111,6 +130,6 @@ public static class DbSeeder
         });
         db.Orders.Add(order);
 
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(ct);
     }
 }

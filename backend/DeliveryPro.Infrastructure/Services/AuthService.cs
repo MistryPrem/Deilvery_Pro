@@ -10,42 +10,71 @@ using DeliveryPro.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 
 namespace DeliveryPro.Infrastructure.Services;
 
 public class AuthService : IAuthService
 {
+    private const string DummyPasswordHash = "AQAAAAIAAYagAAAAEL1q2W3e4R5t6Y7u8I9o0P1a2S3d4F5g6H7j8K9l0M1n2O3p4Q5r6S7t8U9v0W==";
     private readonly AppDbContext _db;
     private readonly IConfiguration _config;
+    private readonly IHostEnvironment _env;
+    private readonly ILogger<AuthService> _logger;
     private readonly PasswordHasher<User> _hasher = new();
 
-    public AuthService(AppDbContext db, IConfiguration config)
+    public AuthService(AppDbContext db, IConfiguration config, IHostEnvironment env, ILogger<AuthService> logger)
     {
         _db = db;
         _config = config;
+        _env = env;
+        _logger = logger;
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default)
     {
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var user = await _db.Users
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
-            .FirstOrDefaultAsync(u => u.Email == request.Email.Trim().ToLowerInvariant(), ct);
+            .FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
 
-        if (user is null || !user.IsActive)
+        if (user is null)
+        {
+            // Constant-time mitigation: perform dummy hash check on unknown user
+            _hasher.VerifyHashedPassword(new User(), DummyPasswordHash, request.Password);
             throw new DomainException("Invalid email or password.", 401);
+        }
+
+        if (!user.IsActive)
+            throw new DomainException("Invalid email or password.", 401);
+
+        if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
+            throw new DomainException("Account temporarily locked due to multiple failed attempts. Try again later.", 423);
 
         var verify = _hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
         if (verify == PasswordVerificationResult.Failed)
+        {
+            user.FailedLoginCount++;
+            if (user.FailedLoginCount >= 5)
+            {
+                user.LockoutEndUtc = DateTime.UtcNow.AddMinutes(15);
+                user.FailedLoginCount = 0;
+            }
+            await _db.SaveChangesAsync(ct);
             throw new DomainException("Invalid email or password.", 401);
+        }
 
+        user.FailedLoginCount = 0;
+        user.LockoutEndUtc = null;
         if (!string.IsNullOrWhiteSpace(request.FcmDeviceToken))
         {
             user.FcmDeviceToken = request.FcmDeviceToken;
-            await _db.SaveChangesAsync(ct);
         }
+        await _db.SaveChangesAsync(ct);
 
-        return await IssueTokensAsync(user, ct);
+        return await IssueTokensAsync(user, Guid.NewGuid(), ct);
     }
 
     public async Task<AuthResponse> RefreshTokenAsync(string refreshToken, CancellationToken ct = default)
@@ -55,12 +84,28 @@ public class AuthService : IAuthService
             .Include(rt => rt.User).ThenInclude(u => u.UserRoles).ThenInclude(ur => ur.Role)
             .FirstOrDefaultAsync(rt => rt.TokenHash == hash, ct);
 
-        if (existing is null || !existing.IsActive || !existing.User.IsActive)
+        if (existing is null || !existing.User.IsActive)
             throw new DomainException("Invalid or expired refresh token.", 401);
 
-        // Rotate refresh token
+        // Reuse detection: if a revoked token is presented again, revoke the whole family
+        if (existing.IsRevoked)
+        {
+            var familyTokens = await _db.RefreshTokens
+                .Where(rt => rt.TokenFamilyId == existing.TokenFamilyId && rt.RevokedAtUtc == null)
+                .ToListAsync(ct);
+            foreach (var ft in familyTokens)
+            {
+                ft.RevokedAtUtc = DateTime.UtcNow;
+            }
+            await _db.SaveChangesAsync(ct);
+            throw new DomainException("Refresh token reuse detected. Session revoked.", 401);
+        }
+
+        if (existing.IsExpired)
+            throw new DomainException("Invalid or expired refresh token.", 401);
+
         existing.RevokedAtUtc = DateTime.UtcNow;
-        var response = await IssueTokensAsync(existing.User, ct);
+        var response = await IssueTokensAsync(existing.User, existing.TokenFamilyId, ct);
         existing.ReplacedByTokenHash = HashToken(response.RefreshToken);
         await _db.SaveChangesAsync(ct);
 
@@ -75,10 +120,67 @@ public class AuthService : IAuthService
             var token = await _db.RefreshTokens.FirstOrDefaultAsync(rt => rt.TokenHash == hash && rt.UserId == userId, ct);
             if (token is not null && !token.IsRevoked)
             {
-                token.RevokedAtUtc = DateTime.UtcNow;
+                var familyTokens = await _db.RefreshTokens
+                    .Where(rt => rt.TokenFamilyId == token.TokenFamilyId && rt.RevokedAtUtc == null)
+                    .ToListAsync(ct);
+                foreach (var ft in familyTokens)
+                {
+                    ft.RevokedAtUtc = DateTime.UtcNow;
+                }
                 await _db.SaveChangesAsync(ct);
             }
         }
+    }
+
+    public async Task<string?> ForgotPasswordAsync(string email, CancellationToken ct = default)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalized && u.IsActive, ct);
+        if (user is null) return null;
+
+        var rawToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        _db.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            UserId = user.Id,
+            TokenHash = HashToken(rawToken),
+            ExpiresAtUtc = DateTime.UtcNow.AddMinutes(30)
+        });
+        await _db.SaveChangesAsync(ct);
+
+        _logger.LogInformation("Password reset token generated for user {UserId}", user.Id);
+        return _env.IsDevelopment() ? rawToken : null;
+    }
+
+    public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default)
+    {
+        var normalized = request.Email.Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalized && u.IsActive, ct)
+            ?? throw new DomainException("Invalid reset token or email.", 400);
+
+        var hash = HashToken(request.Token.Trim());
+        var resetToken = await _db.PasswordResetTokens
+            .FirstOrDefaultAsync(t => t.UserId == user.Id && t.TokenHash == hash, ct);
+
+        if (resetToken is null || !resetToken.IsUsable)
+            throw new DomainException("Invalid or expired password reset token.", 400);
+
+        user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
+        user.FailedLoginCount = 0;
+        user.LockoutEndUtc = null;
+        user.MustChangePassword = false;
+        user.UpdatedAtUtc = DateTime.UtcNow;
+        resetToken.UsedAtUtc = DateTime.UtcNow;
+
+        // Revoke all active refresh tokens upon password reset
+        var activeTokens = await _db.RefreshTokens
+            .Where(rt => rt.UserId == user.Id && rt.RevokedAtUtc == null)
+            .ToListAsync(ct);
+        foreach (var rt in activeTokens)
+        {
+            rt.RevokedAtUtc = DateTime.UtcNow;
+        }
+
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task<UserDto> GetCurrentUserAsync(Guid userId, CancellationToken ct = default)
@@ -91,9 +193,9 @@ public class AuthService : IAuthService
         return MapUser(user);
     }
 
-    private async Task<AuthResponse> IssueTokensAsync(User user, CancellationToken ct)
+    private async Task<AuthResponse> IssueTokensAsync(User user, Guid familyId, CancellationToken ct)
     {
-        var signingKey = _config["Jwt:SigningKey"] ?? "DeliveryPro_Dev_Fallback_SigningKey_ChangeInProd_32Chars!";
+        var signingKey = ResolveSigningKey(_config, _env);
         var issuer = _config["Jwt:Issuer"] ?? "DeliveryPro.API";
         var audience = _config["Jwt:Audience"] ?? "DeliveryPro.Clients";
         var expMinutes = int.TryParse(_config["Jwt:AccessTokenExpirationMinutes"], out var m) ? m : 15;
@@ -120,6 +222,7 @@ public class AuthService : IAuthService
         _db.RefreshTokens.Add(new RefreshToken
         {
             UserId = user.Id,
+            TokenFamilyId = familyId,
             TokenHash = HashToken(rawRefresh),
             ExpiresAtUtc = DateTime.UtcNow.AddDays(refreshDays)
         });
@@ -132,6 +235,18 @@ public class AuthService : IAuthService
             ExpiresAtUtc = expiresAt,
             User = MapUser(user)
         };
+    }
+
+    public static string ResolveSigningKey(IConfiguration config, IHostEnvironment env)
+    {
+        var key = config["Jwt:SigningKey"];
+        if (!string.IsNullOrWhiteSpace(key) && key.Length >= 32)
+            return key;
+
+        if (env.IsDevelopment())
+            return "DeliveryPro_Dev_Fallback_SigningKey_ChangeInProd_32Chars!";
+
+        throw new InvalidOperationException("Jwt:SigningKey must be configured with at least 32 characters outside Development.");
     }
 
     private static string HashToken(string token) =>
