@@ -23,14 +23,16 @@ public class AuthService : IAuthService
     private readonly IConfiguration _config;
     private readonly IHostEnvironment _env;
     private readonly ILogger<AuthService> _logger;
+    private readonly IAuditService? _audit;
     private readonly PasswordHasher<User> _hasher = new();
 
-    public AuthService(AppDbContext db, IConfiguration config, IHostEnvironment env, ILogger<AuthService> logger)
+    public AuthService(AppDbContext db, IConfiguration config, IHostEnvironment env, ILogger<AuthService> logger, IAuditService? audit = null)
     {
         _db = db;
         _config = config;
         _env = env;
         _logger = logger;
+        _audit = audit;
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default)
@@ -73,6 +75,8 @@ public class AuthService : IAuthService
             user.FcmDeviceToken = request.FcmDeviceToken;
         }
         await _db.SaveChangesAsync(ct);
+        if (_audit is not null)
+            await _audit.LogAsync(user.Id, "Auth.LoginSuccess", nameof(User), user.Id.ToString(), $"Signed in ({user.Email})", null, ct);
 
         return await IssueTokensAsync(user, Guid.NewGuid(), ct);
     }
@@ -181,6 +185,8 @@ public class AuthService : IAuthService
         }
 
         await _db.SaveChangesAsync(ct);
+        if (_audit is not null)
+            await _audit.LogAsync(user.Id, "Auth.PasswordReset", nameof(User), user.Id.ToString(), $"Password reset completed ({user.Email})", null, ct);
     }
 
     public async Task<UserDto> GetCurrentUserAsync(Guid userId, CancellationToken ct = default)

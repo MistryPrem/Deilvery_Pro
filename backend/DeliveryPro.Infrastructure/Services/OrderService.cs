@@ -13,11 +13,13 @@ public class OrderService : IOrderService
 {
     private readonly AppDbContext _db;
     private readonly ICurrentUserService _currentUser;
+    private readonly IAuditService? _audit;
 
-    public OrderService(AppDbContext db, ICurrentUserService currentUser)
+    public OrderService(AppDbContext db, ICurrentUserService currentUser, IAuditService? audit = null)
     {
         _db = db;
         _currentUser = currentUser;
+        _audit = audit;
     }
 
     public async Task<PagedResult<OrderDto>> GetOrdersAsync(PaginationQuery query, OrderStatus? status, CancellationToken ct = default)
@@ -202,6 +204,12 @@ public class OrderService : IOrderService
 
         _db.Orders.Add(order);
         await _db.SaveChangesAsync(ct);
+        if (_audit is not null)
+        {
+            var actorId = _currentUser.UserId == Guid.Empty ? (Guid?)null : _currentUser.UserId;
+            await _audit.LogAsync(actorId, "Order.Created", nameof(Order), order.Id.ToString(),
+                $"Created {order.OrderNumber} ({order.TrackingNumber})", null, ct);
+        }
         return await GetOrderByIdAsync(order.Id, ct);
     }
 
@@ -238,5 +246,11 @@ public class OrderService : IOrderService
         }
 
         await _db.SaveChangesAsync(ct);
+        if (_audit is not null)
+        {
+            var actorId = _currentUser.UserId == Guid.Empty ? (Guid?)null : _currentUser.UserId;
+            await _audit.LogAsync(actorId, "Order.StatusChanged", nameof(Order), order.Id.ToString(),
+                $"Order {order.OrderNumber} -> {status}", null, ct);
+        }
     }
 }

@@ -238,4 +238,57 @@ public class DeliveryStateMachineTests
         var analytics = await reportSvc.GetDeliveriesReportAsync(7);
         Assert.Equal(7, analytics.DailySeries.Count);
     }
+
+    [Fact]
+    public async Task Phase3_PublicTracking_Audit_Notifications_And_Suggestions_Work()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        await DbSeeder.SeedAsync(db);
+
+        var adminUser = await db.Users.FirstAsync(u => u.Email == "admin@deliverypro.dev");
+        var driver = await db.Drivers.Include(d => d.User).FirstAsync();
+        var order = await db.Orders.FirstAsync();
+
+        var trackingSvc = new TrackingService(db, new NoopRealtimeNotifier(), new FakeCurrentUserService(driver.UserId, new[] { "DeliveryDriver" }, driverId: driver.Id));
+        var publicRes = await trackingSvc.GetPublicTrackingAsync(order.TrackingNumber);
+        Assert.NotNull(publicRes);
+        Assert.Equal(order.TrackingNumber, publicRes!.TrackingNumber);
+        Assert.DoesNotContain(order.PickupAddress.Split(',')[0], publicRes.PickupArea);
+        Assert.Null(await trackingSvc.GetPublicTrackingAsync("TRK-DOES-NOT-EXIST"));
+
+        var auditSvc = new AuditService(db);
+        var adminCtx = new FakeCurrentUserService(adminUser.Id, new[] { "Admin" });
+        var deliverySvc = new DeliveryService(db, new NoopRealtimeNotifier(), adminCtx, new NoopPushNotificationService(), auditSvc);
+
+        var suggestion = await deliverySvc.GetSuggestedAssignmentAsync(order.Id);
+        Assert.NotNull(suggestion);
+        Assert.Equal(driver.Id, suggestion!.DriverId);
+
+        var assigned = await deliverySvc.AssignDeliveryAsync(new AssignDeliveryRequest
+        {
+            OrderId = order.Id,
+            DriverId = suggestion.DriverId,
+            VehicleId = suggestion.VehicleId
+        }, adminUser.Id);
+
+        var logs = await auditSvc.GetLogsAsync(new PaginationQuery { Page = 1, PageSize = 10 }, entityName: nameof(Delivery));
+        Assert.Equal(1, logs.TotalCount);
+        Assert.Equal("Delivery.Assigned", logs.Items[0].Action);
+
+        var notifSvc = new NotificationService(db, new FakeCurrentUserService(driver.UserId, new[] { "DeliveryDriver" }, driverId: driver.Id));
+        var myNotifs = await notifSvc.GetMyNotificationsAsync();
+        Assert.Single(myNotifs);
+        Assert.False(myNotifs[0].IsRead);
+        await notifSvc.MarkAsReadAsync(myNotifs[0].Id);
+        Assert.True((await notifSvc.GetMyNotificationsAsync())[0].IsRead);
+
+        driver.LicenseExpiryUtc = DateTime.UtcNow.AddDays(5);
+        await db.SaveChangesAsync();
+        var alerts = await new ReportService(db).GetComplianceAlertsAsync();
+        Assert.Contains(alerts, a => a.Type == "DriverLicenseExpiring" && a.EntityId == driver.Id);
+    }
 }

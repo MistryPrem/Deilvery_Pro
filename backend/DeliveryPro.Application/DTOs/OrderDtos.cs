@@ -6,6 +6,7 @@ namespace DeliveryPro.Application.DTOs;
 public class CustomerDto
 {
     public Guid Id { get; set; }
+    public Guid? UserId { get; set; }
     public string CompanyName { get; set; } = string.Empty;
     public string ContactName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;

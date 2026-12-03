@@ -63,6 +63,14 @@ public class DeliveriesController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<DeliveryEventDto>>> History(Guid id, CancellationToken ct)
         => Ok(await _deliveryService.GetHistoryAsync(id, ct));
 
+    [HttpGet("orders/{orderId:guid}/suggested-assignment")]
+    [Authorize(Roles = "SuperAdmin,Admin,Dispatcher")]
+    public async Task<ActionResult<SuggestedAssignmentDto>> GetSuggestedAssignment(Guid orderId, CancellationToken ct)
+    {
+        var suggestion = await _deliveryService.GetSuggestedAssignmentAsync(orderId, ct);
+        return suggestion is null ? NotFound(new { message = "No matching available driver and vehicle found." }) : Ok(suggestion);
+    }
+
     [HttpGet("{id:guid}/proof")]
     public async Task<ActionResult<ProofOfDeliveryDto>> GetProof(Guid id, CancellationToken ct)
     {

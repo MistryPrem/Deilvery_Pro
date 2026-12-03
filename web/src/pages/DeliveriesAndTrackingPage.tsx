@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { MapPin, Navigation, Truck, User, Plus } from 'lucide-react';
+import { MapPin, Navigation, Truck, User, Plus, Sparkles } from 'lucide-react';
 import { combineDateAndTimeToIsoUtc } from '@shared/utils/dateUtils';
 import { getDeliveryStatusMeta } from '@shared/constants/enums';
 import { apiClient } from '../api/client';
@@ -15,6 +15,7 @@ import type {
   OrderDto,
   PagedResult,
   ProofOfDeliveryDto,
+  SuggestedAssignmentDto,
   VehicleDto,
 } from '../types';
 
@@ -40,8 +41,29 @@ export function DeliveriesAndTrackingPage() {
   const [instructions, setInstructions] = useState('');
   const [assignError, setAssignError] = useState('');
   const [assigning, setAssigning] = useState(false);
+  const [suggestReason, setSuggestReason] = useState('');
+  const [suggesting, setSuggesting] = useState(false);
 
   const { showToast } = useToast();
+
+  const handleAutoSuggest = async () => {
+    if (!orderId) return;
+    setSuggesting(true);
+    setSuggestReason('');
+    setAssignError('');
+    try {
+      const res = await apiClient.get<SuggestedAssignmentDto>(`/deliveries/orders/${orderId}/suggested-assignment`);
+      setDriverId(res.data.driverId);
+      setVehicleId(res.data.vehicleId);
+      setSuggestReason(res.data.reason);
+      showToast(`Matched ${res.data.driverName} + ${res.data.vehicleRegistration}`, 'success');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'No suitable match available right now.';
+      showToast(msg, 'warning');
+    } finally {
+      setSuggesting(false);
+    }
+  };
 
   const loadDeliveries = () => {
     const params: Record<string, string | number> = { page: 1, pageSize: 50 };
@@ -388,13 +410,31 @@ export function DeliveriesAndTrackingPage() {
             required
             searchable
             value={orderId}
-            onChange={setOrderId}
+            onChange={(val) => { setOrderId(val); setSuggestReason(''); }}
             options={orders.map((o) => ({
               label: `${o.orderNumber} — ${o.customerName}`,
               subtitle: o.deliveryAddress,
               value: o.id,
             }))}
           />
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={<Sparkles size={14} />}
+              loading={suggesting}
+              disabled={!orderId}
+              onPress={handleAutoSuggest}
+            >
+              Auto-Suggest Best Match
+            </Button>
+            {suggestReason && (
+              <span style={{ fontSize: '0.76rem', color: 'var(--success)', fontWeight: 600 }}>
+                {suggestReason}
+              </span>
+            )}
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
             <SelectField

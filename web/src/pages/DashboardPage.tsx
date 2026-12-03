@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { Package, Truck, CheckCircle2, AlertOctagon, Users, ArrowUpRight, Plus, MapPin } from 'lucide-react';
+import { Package, Truck, CheckCircle2, AlertOctagon, Users, ArrowUpRight, Plus, MapPin, ShieldAlert } from 'lucide-react';
+import { getDeliveryStatusMeta } from '@shared/constants/enums';
 import { apiClient } from '../api/client';
 import { Badge, Button, Card, EmptyState, Skeleton } from '../components/customs';
 import type { RootState } from '../store';
-import type { DashboardReportDto, DeliveryDto, PagedResult } from '../types';
+import type { DashboardReportDto, DeliveryDto, FleetComplianceAlertDto, PagedResult } from '../types';
 
 export function DashboardPage() {
   const user = useSelector((s: RootState) => s.auth.user);
@@ -16,6 +17,7 @@ export function DashboardPage() {
 
   const [report, setReport] = useState<DashboardReportDto | null>(null);
   const [recentDeliveries, setRecentDeliveries] = useState<DeliveryDto[]>([]);
+  const [complianceAlerts, setComplianceAlerts] = useState<FleetComplianceAlertDto[]>([]);
   const [loading, setLoading] = useState(isAdminOrDispatcher);
   const [error, setError] = useState('');
 
@@ -25,10 +27,12 @@ export function DashboardPage() {
     Promise.all([
       apiClient.get<DashboardReportDto>('/reports/dashboard'),
       apiClient.get<PagedResult<DeliveryDto>>('/deliveries', { params: { page: 1, pageSize: 5 } }),
+      apiClient.get<FleetComplianceAlertDto[]>('/reports/compliance-alerts').catch(() => ({ data: [] as FleetComplianceAlertDto[] })),
     ])
-      .then(([repRes, delRes]) => {
+      .then(([repRes, delRes, alertRes]) => {
         setReport(repRes.data);
         setRecentDeliveries(delRes.data.items);
+        setComplianceAlerts(alertRes.data);
       })
       .catch(() => setError('Failed to load dashboard metrics from backend API.'))
       .finally(() => setLoading(false));
@@ -86,16 +90,8 @@ export function DashboardPage() {
   ];
 
   const statusBadge = (st: number) => {
-    switch (st) {
-      case 1: return <Badge label="Assigned" variant="info" dot />;
-      case 2: return <Badge label="Accepted" variant="info" dot />;
-      case 3:
-      case 4:
-      case 5:
-      case 6: return <Badge label="In Transit" variant="warning" dot />;
-      case 7: return <Badge label="Delivered" variant="success" dot />;
-      default: return <Badge label="Failed/Return" variant="danger" dot />;
-    }
+    const meta = getDeliveryStatusMeta(st);
+    return <Badge label={meta.label} variant={meta.variant} dot />;
   };
 
   return (
@@ -138,6 +134,37 @@ export function DashboardPage() {
           );
         })}
       </div>
+
+      {complianceAlerts.length > 0 && (
+        <Card
+          title="Fleet Compliance & Maintenance Alerts"
+          subtitle="Expiring driver licenses and vehicles needing attention"
+          headerAction={<Link to="/fleet" style={{ textDecoration: 'none' }}><Button size="sm" variant="secondary">Manage Fleet</Button></Link>}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
+            {complianceAlerts.slice(0, 6).map((alert) => (
+              <div
+                key={`${alert.type}-${alert.entityId}`}
+                style={{
+                  padding: '0.75rem',
+                  borderRadius: '8px',
+                  borderLeft: `3px solid ${alert.severity === 'danger' ? 'var(--danger)' : 'var(--warning)'}`,
+                  background: 'var(--surface-subtle)',
+                  display: 'flex',
+                  gap: '0.6rem',
+                  alignItems: 'flex-start',
+                }}
+              >
+                <ShieldAlert size={16} color={alert.severity === 'danger' ? 'var(--danger)' : 'var(--warning)'} style={{ marginTop: '2px', flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.82rem' }}>{alert.title}</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>{alert.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem' }}>
         <Card title="Fulfillment Funnel" subtitle="Breakdown by operational delivery state" headerAction={<Badge label="Live Data" variant="info" />}>

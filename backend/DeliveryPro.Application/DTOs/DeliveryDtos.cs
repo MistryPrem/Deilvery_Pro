@@ -135,3 +135,56 @@ public class DeliveryAnalyticsDto
     public double SuccessRatePercent { get; set; }
     public IReadOnlyList<DailyDeliveryPointDto> DailySeries { get; set; } = Array.Empty<DailyDeliveryPointDto>();
 }
+
+public class PublicTrackingEventDto
+{
+    public DeliveryStatus Status { get; set; }
+    public string MilestoneLabel { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; }
+}
+
+public class PublicTrackingDto
+{
+    public string TrackingNumber { get; set; } = string.Empty;
+    public string OrderNumber { get; set; } = string.Empty;
+    public DeliveryStatus Status { get; set; }
+    public string PickupArea { get; set; } = string.Empty;
+    public string DropoffArea { get; set; } = string.Empty;
+    public DateTime ScheduledDateUtc { get; set; }
+    public DateTime? PickedUpAtUtc { get; set; }
+    public DateTime? CompletedAtUtc { get; set; }
+    public IReadOnlyList<PublicTrackingEventDto> Events { get; set; } = Array.Empty<PublicTrackingEventDto>();
+}
+
+public class SuggestedAssignmentDto
+{
+    public Guid OrderId { get; set; }
+    public Guid DriverId { get; set; }
+    public string DriverName { get; set; } = string.Empty;
+    public Guid VehicleId { get; set; }
+    public string VehicleRegistration { get; set; } = string.Empty;
+    public decimal VehicleCapacityKg { get; set; }
+    public decimal OrderTotalWeightKg { get; set; }
+    public string Reason { get; set; } = string.Empty;
+}
+
+public class FleetComplianceAlertDto
+{
+    public string Type { get; set; } = string.Empty;
+    public string Severity { get; set; } = "warning";
+    public Guid EntityId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Detail { get; set; } = string.Empty;
+    public DateTime? DueDateUtc { get; set; }
+}
+
+public class NotificationDto
+{
+    public Guid Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public NotificationType Type { get; set; }
+    public bool IsRead { get; set; }
+    public Guid? RelatedDeliveryId { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+}

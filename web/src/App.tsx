@@ -13,6 +13,8 @@ const DeliveriesAndTrackingPage = lazy(() =>
 );
 const FleetPage = lazy(() => import('./pages/FleetPage').then((m) => ({ default: m.FleetPage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
+const PublicTrackingPage = lazy(() => import('./pages/PublicTrackingPage').then((m) => ({ default: m.PublicTrackingPage })));
 
 if (typeof document !== 'undefined' && localStorage.getItem('dp_theme') === 'dark') {
   document.documentElement.setAttribute('data-theme', 'dark');
@@ -46,6 +48,8 @@ export function AppRoutes() {
     <Suspense fallback={<Card><Skeleton rows={6} /></Card>}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/track" element={<PublicTrackingPage />} />
+        <Route path="/track/:trackingNumber" element={<PublicTrackingPage />} />
         <Route path="/" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
           <Route index element={<DashboardPage />} />
           <Route
@@ -77,6 +81,14 @@ export function AppRoutes() {
             element={
               <ProtectedRoute allowedRoles={['SuperAdmin', 'Admin', 'Dispatcher']}>
                 <ReportsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="audit-logs"
+            element={
+              <ProtectedRoute allowedRoles={['SuperAdmin', 'Admin']}>
+                <AuditLogsPage />
               </ProtectedRoute>
             }
           />

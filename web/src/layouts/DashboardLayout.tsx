@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
-  LayoutDashboard, Package, Truck, MapPin, LogOut, Users, Bell, ChevronRight, BarChart3, Moon, Sun, Menu,
+  LayoutDashboard, Package, Truck, MapPin, LogOut, Users, Bell, ChevronRight, BarChart3, Moon, Sun, Menu, ShieldCheck, CheckCheck,
 } from 'lucide-react';
 import type { RootState } from '../store';
 import { logout } from '../store/authSlice';
 import { apiClient } from '../api/client';
 import { Badge, Button, ConfirmDialog } from '../components/customs';
+import type { NotificationDto } from '../types';
 
 export function DashboardLayout() {
   const { user } = useSelector((s: RootState) => s.auth);
@@ -17,6 +18,18 @@ export function DashboardLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => localStorage.getItem('dp_theme') === 'dark');
+  const [notifications, setNotifications] = useState<NotificationDto[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+
+  const loadNotifications = () => {
+    apiClient.get<NotificationDto[]>('/notifications', { params: { limit: 15 } })
+      .then((res) => setNotifications(res.data))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadNotifications();
+  }, []);
 
   useEffect(() => {
     if (isDarkMode) {
@@ -30,9 +43,29 @@ export function DashboardLayout() {
 
   const roles = user?.roles ?? [];
   const isAdminOrDispatcher = roles.some((r) => ['SuperAdmin', 'Admin', 'Dispatcher'].includes(r));
+  const isAdmin = roles.some((r) => ['SuperAdmin', 'Admin'].includes(r));
   const isDriver = roles.includes('DeliveryDriver');
   const isCustomer = roles.includes('Customer');
   const primaryRole = roles[0] || 'User';
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+
+  const markRead = async (id: string) => {
+    try {
+      await apiClient.post(`/notifications/${id}/read`);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  const markAllRead = async () => {
+    try {
+      await apiClient.post('/notifications/read-all');
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch {
+      // Ignore transient error
+    }
+  };
 
   const handleLogout = async () => {
     setConfirmLogout(false);
@@ -108,6 +141,12 @@ export function DashboardLayout() {
               <span>Reports & Analytics</span>
             </NavLink>
           )}
+          {isAdmin && (
+            <NavLink to="/audit-logs" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <ShieldCheck size={18} />
+              <span>Audit Logs</span>
+            </NavLink>
+          )}
         </nav>
 
         <div style={{
@@ -170,16 +209,86 @@ export function DashboardLayout() {
 
             <Badge label="API Connected" variant="success" dot />
 
-            <button
-              type="button"
-              style={{
-                background: 'transparent', border: 'none', cursor: 'pointer',
-                position: 'relative', color: 'var(--text-muted)', display: 'flex', alignItems: 'center',
-              }}
-              title="Notifications"
-            >
-              <Bell size={18} />
-            </button>
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                aria-label="Toggle notifications"
+                aria-expanded={showNotifications}
+                onClick={() => {
+                  const next = !showNotifications;
+                  setShowNotifications(next);
+                  if (next) loadNotifications();
+                }}
+                style={{
+                  background: 'transparent', border: 'none', cursor: 'pointer',
+                  position: 'relative', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '0.25rem',
+                }}
+                title="Notifications"
+              >
+                <Bell size={18} />
+                {unreadCount > 0 && (
+                  <span style={{
+                    position: 'absolute', top: '-2px', right: '-4px', minWidth: '16px', height: '16px',
+                    borderRadius: '999px', background: 'var(--danger)', color: '#fff', fontSize: '0.65rem',
+                    fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px',
+                  }}>
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotifications && (
+                <div
+                  role="region"
+                  aria-label="Notifications"
+                  style={{
+                    position: 'absolute', right: 0, top: 'calc(100% + 0.5rem)', width: '320px', maxHeight: '380px',
+                    overflowY: 'auto', background: 'var(--surface)', border: '1px solid var(--border)',
+                    borderRadius: '12px', boxShadow: 'var(--shadow-lg)', zIndex: 40, padding: '0.75rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                    <span style={{ fontWeight: 700, fontSize: '0.85rem' }}>Notifications ({unreadCount} unread)</span>
+                    {unreadCount > 0 && (
+                      <Button size="sm" variant="ghost" leftIcon={<CheckCheck size={14} />} onPress={markAllRead}>
+                        Mark all
+                      </Button>
+                    )}
+                  </div>
+
+                  {notifications.length === 0 ? (
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.75rem 0', textAlign: 'center' }}>
+                      You are all caught up.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'grid', gap: '0.45rem' }}>
+                      {notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => { if (!n.isRead) void markRead(n.id); }}
+                          style={{
+                            textAlign: 'left', padding: '0.6rem', borderRadius: '8px',
+                            border: '1px solid var(--border)',
+                            background: n.isRead ? 'transparent' : 'rgba(37, 99, 235, 0.06)',
+                            cursor: 'pointer', color: 'var(--text)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                            <span style={{ fontWeight: 700, fontSize: '0.8rem' }}>{n.title}</span>
+                            {!n.isRead && <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--primary)', flexShrink: 0, marginTop: '4px' }} />}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>{n.message}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                            {new Date(n.createdAtUtc).toLocaleString()}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

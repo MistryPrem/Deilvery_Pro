@@ -15,17 +15,20 @@ public class DeliveryService : IDeliveryService
     private readonly IRealtimeNotifier _notifier;
     private readonly ICurrentUserService _currentUser;
     private readonly IPushNotificationService _pushService;
+    private readonly IAuditService? _audit;
 
     public DeliveryService(
         AppDbContext db,
         IRealtimeNotifier notifier,
         ICurrentUserService currentUser,
-        IPushNotificationService pushService)
+        IPushNotificationService pushService,
+        IAuditService? audit = null)
     {
         _db = db;
         _notifier = notifier;
         _currentUser = currentUser;
         _pushService = pushService;
+        _audit = audit;
     }
 
     public async Task<PagedResult<DeliveryDto>> GetDeliveriesAsync(PaginationQuery query, DeliveryStatus? status, Guid? driverId, CancellationToken ct = default)
@@ -164,6 +167,12 @@ public class DeliveryService : IDeliveryService
         await _db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
 
+        if (_audit is not null)
+        {
+            await _audit.LogAsync(assignedByUserId, "Delivery.Assigned", nameof(Delivery), delivery.Id.ToString(),
+                $"Order {order.OrderNumber} -> Driver {driver.User.FullName} ({vehicle.RegistrationNumber})", null, ct);
+        }
+
         var dto = await GetDeliveryByIdAsync(delivery.Id, ct);
         await _notifier.NotifyDeliveryAssignedAsync(driver.UserId, dto, ct);
         if (!string.IsNullOrWhiteSpace(driver.User.FcmDeviceToken))
@@ -225,6 +234,11 @@ public class DeliveryService : IDeliveryService
         });
 
         await _db.SaveChangesAsync(ct);
+        if (_audit is not null)
+        {
+            await _audit.LogAsync(userId, "Delivery.StatusChanged", nameof(Delivery), delivery.Id.ToString(),
+                $"Transitioned to {request.Status}", null, ct);
+        }
         var dto = await GetDeliveryByIdAsync(id, ct);
         await _notifier.NotifyDeliveryStatusChangedAsync(dto, ct);
         return dto;
@@ -256,6 +270,11 @@ public class DeliveryService : IDeliveryService
         });
 
         await _db.SaveChangesAsync(ct);
+        if (_audit is not null)
+        {
+            await _audit.LogAsync(userId, "Delivery.Failed", nameof(Delivery), delivery.Id.ToString(),
+                $"{request.FailureStatus}: {request.Reason}", null, ct);
+        }
         var dto = await GetDeliveryByIdAsync(id, ct);
         await _notifier.NotifyDeliveryStatusChangedAsync(dto, ct);
         return dto;
@@ -300,6 +319,62 @@ public class DeliveryService : IDeliveryService
         pod.DeliveredAtUtc = DateTime.UtcNow;
 
         await _db.SaveChangesAsync(ct);
+        if (_audit is not null)
+        {
+            var actorId = _currentUser.UserId == Guid.Empty ? (Guid?)null : _currentUser.UserId;
+            await _audit.LogAsync(actorId, "Delivery.PodUploaded", nameof(Delivery), deliveryId.ToString(),
+                $"Recipient: {request.RecipientName ?? "N/A"}", null, ct);
+        }
+    }
+
+    public async Task<SuggestedAssignmentDto?> GetSuggestedAssignmentAsync(Guid orderId, CancellationToken ct = default)
+    {
+        var order = await _db.Orders.AsNoTracking()
+            .Include(o => o.Packages)
+            .FirstOrDefaultAsync(o => o.Id == orderId, ct)
+            ?? throw new DomainException("Order not found.", 404);
+
+        var totalWeightKg = order.Packages.Sum(p => p.WeightKg);
+        var now = DateTime.UtcNow;
+
+        var drivers = await _db.Drivers.AsNoTracking()
+            .Include(d => d.User)
+            .Where(d => d.IsActive && d.IsAvailable && d.LicenseExpiryUtc > now)
+            .ToListAsync(ct);
+
+        var vehicles = await _db.Vehicles.AsNoTracking()
+            .Where(v => v.IsActive && v.Status == VehicleStatus.Available && (v.CapacityKg == 0 || v.CapacityKg >= totalWeightKg))
+            .OrderBy(v => v.CapacityKg)
+            .ToListAsync(ct);
+
+        if (drivers.Count == 0 || vehicles.Count == 0) return null;
+
+        var matchedPair = drivers
+            .Select(d => new
+            {
+                Driver = d,
+                PreferredVehicle = d.AssignedVehicleId.HasValue
+                    ? vehicles.FirstOrDefault(v => v.Id == d.AssignedVehicleId.Value)
+                    : null
+            })
+            .FirstOrDefault(x => x.PreferredVehicle is not null);
+
+        var chosenDriver = matchedPair?.Driver ?? drivers[0];
+        var chosenVehicle = matchedPair?.PreferredVehicle ?? vehicles[0];
+
+        return new SuggestedAssignmentDto
+        {
+            OrderId = order.Id,
+            DriverId = chosenDriver.Id,
+            DriverName = chosenDriver.User.FullName,
+            VehicleId = chosenVehicle.Id,
+            VehicleRegistration = chosenVehicle.RegistrationNumber,
+            VehicleCapacityKg = chosenVehicle.CapacityKg,
+            OrderTotalWeightKg = totalWeightKg,
+            Reason = matchedPair is not null
+                ? $"Paired driver's default vehicle ({chosenVehicle.RegistrationNumber}, {chosenVehicle.CapacityKg} kg capacity)."
+                : $"Smallest right-sized available vehicle ({chosenVehicle.CapacityKg} kg) for {totalWeightKg} kg shipment."
+        };
     }
 
     public async Task<ProofOfDeliveryDto?> GetProofOfDeliveryAsync(Guid deliveryId, CancellationToken ct = default)

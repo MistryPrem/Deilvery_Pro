@@ -83,4 +83,9 @@ public class CustomersController : ControllerBase
         var created = await _customerService.CreateAsync(request, ct);
         return CreatedAtAction(nameof(GetAll), new { id = created.Id }, created);
     }
+
+    [HttpPost("{id:guid}/account")]
+    [Authorize(Roles = "SuperAdmin,Admin")]
+    public async Task<ActionResult<CustomerDto>> CreatePortalAccount(Guid id, [FromBody] CreateCustomerAccountRequest request, CancellationToken ct)
+        => Ok(await _customerService.CreatePortalAccountAsync(id, request, ct));
 }

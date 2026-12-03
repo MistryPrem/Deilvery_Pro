@@ -46,4 +46,8 @@ public class ReportsController : ControllerBase
     [HttpGet("deliveries")]
     public async Task<ActionResult<DeliveryAnalyticsDto>> GetDeliveriesReport([FromQuery] int days = 7, CancellationToken ct = default)
         => Ok(await _reportService.GetDeliveriesReportAsync(days, ct));
+
+    [HttpGet("compliance-alerts")]
+    public async Task<ActionResult<IReadOnlyList<FleetComplianceAlertDto>>> GetComplianceAlerts(CancellationToken ct = default)
+        => Ok(await _reportService.GetComplianceAlertsAsync(ct));
 }

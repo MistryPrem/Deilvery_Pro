@@ -135,3 +135,73 @@ export interface ProofOfDeliveryDto {
   longitude?: number;
   deliveredAtUtc: string;
 }
+
+export interface CustomerDto {
+  id: string;
+  userId?: string;
+  companyName: string;
+  contactName: string;
+  email: string;
+  phoneNumber: string;
+  isActive: boolean;
+}
+
+export interface PublicTrackingEventDto {
+  status: number;
+  milestoneLabel: string;
+  createdAtUtc: string;
+}
+
+export interface PublicTrackingDto {
+  trackingNumber: string;
+  orderNumber: string;
+  status: number;
+  pickupArea: string;
+  dropoffArea: string;
+  scheduledDateUtc: string;
+  pickedUpAtUtc?: string;
+  completedAtUtc?: string;
+  events: PublicTrackingEventDto[];
+}
+
+export interface SuggestedAssignmentDto {
+  orderId: string;
+  driverId: string;
+  driverName: string;
+  vehicleId: string;
+  vehicleRegistration: string;
+  vehicleCapacityKg: number;
+  orderTotalWeightKg: number;
+  reason: string;
+}
+
+export interface FleetComplianceAlertDto {
+  type: string;
+  severity: 'warning' | 'danger' | string;
+  entityId: string;
+  title: string;
+  detail: string;
+  dueDateUtc?: string;
+}
+
+export interface NotificationDto {
+  id: string;
+  title: string;
+  message: string;
+  type: number;
+  isRead: boolean;
+  relatedDeliveryId?: string;
+  createdAtUtc: string;
+}
+
+export interface AuditLogDto {
+  id: string;
+  userId?: string;
+  userEmail?: string;
+  action: string;
+  entityName: string;
+  entityId?: string;
+  details?: string;
+  ipAddress?: string;
+  createdAtUtc: string;
+}

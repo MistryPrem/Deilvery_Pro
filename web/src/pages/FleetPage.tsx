@@ -1,19 +1,23 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Users, Truck, Plus } from 'lucide-react';
+import { Users, Truck, Plus, Building2, KeyRound } from 'lucide-react';
 import { validators } from '@shared/utils/validators';
 import { getVehicleStatusMeta } from '@shared/constants/enums';
 import { apiClient } from '../api/client';
 import {
   Badge, Button, Card, DatePicker, Modal, SelectField, Skeleton, TextField, useToast,
 } from '../components/customs';
-import type { DriverDto, VehicleDto } from '../types';
+import type { CustomerDto, DriverDto, VehicleDto } from '../types';
 
 export function FleetPage() {
   const [drivers, setDrivers] = useState<DriverDto[]>([]);
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
-  const [activeTab, setActiveTab] = useState<'drivers' | 'vehicles'>('drivers');
+  const [customers, setCustomers] = useState<CustomerDto[]>([]);
+  const [activeTab, setActiveTab] = useState<'drivers' | 'vehicles' | 'customers'>('drivers');
   const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [showDriverModal, setShowDriverModal] = useState(false);
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [portalCustomer, setPortalCustomer] = useState<CustomerDto | null>(null);
+  const [portalPassword, setPortalPassword] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [regNum, setRegNum] = useState('');
@@ -30,6 +34,11 @@ export function FleetPage() {
   const [licenseExpiry, setLicenseExpiry] = useState<Date | null>(() => new Date(Date.now() + 365 * 86400000));
   const [assignedVehicleId, setAssignedVehicleId] = useState('');
 
+  const [companyName, setCompanyName] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const { showToast } = useToast();
@@ -39,10 +48,12 @@ export function FleetPage() {
     Promise.all([
       apiClient.get<DriverDto[]>('/drivers'),
       apiClient.get<VehicleDto[]>('/vehicles'),
+      apiClient.get<CustomerDto[]>('/customers'),
     ])
-      .then(([dRes, vRes]) => {
+      .then(([dRes, vRes, cRes]) => {
         setDrivers(dRes.data);
         setVehicles(vRes.data);
+        setCustomers(cRes.data);
       })
       .catch(() => showToast('Failed to load fleet records.', 'error'))
       .finally(() => setLoading(false));
@@ -143,6 +154,65 @@ export function FleetPage() {
     }
   };
 
+  const handleAddCustomer = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    const coErr = validators.required('Company Name')(companyName);
+    const ctErr = validators.required('Contact Name')(contactName);
+    const emErr = validators.email(customerEmail);
+    const phErr = validators.required('Phone Number')(customerPhone);
+    if (coErr || ctErr || emErr || phErr) {
+      setErrorMsg(coErr || ctErr || emErr || phErr || '');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiClient.post('/customers', {
+        companyName: companyName.trim(),
+        contactName: contactName.trim(),
+        email: customerEmail.trim(),
+        phoneNumber: customerPhone.trim(),
+      });
+      showToast('Customer profile created.', 'success');
+      setShowCustomerModal(false);
+      setCompanyName('');
+      setContactName('');
+      setCustomerEmail('');
+      setCustomerPhone('');
+      loadFleet();
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Failed to create customer.';
+      setErrorMsg(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreatePortalAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!portalCustomer) return;
+    setErrorMsg('');
+    const passErr = validators.minLength(8, 'Portal Password')(portalPassword);
+    if (passErr) {
+      setErrorMsg(passErr);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await apiClient.post<CustomerDto>(`/customers/${portalCustomer.id}/account`, { password: portalPassword });
+      setCustomers((prev) => prev.map((c) => (c.id === portalCustomer.id ? res.data : c)));
+      showToast(`Customer Portal login enabled for ${portalCustomer.companyName}.`, 'success');
+      setPortalCustomer(null);
+      setPortalPassword('');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not enable customer login.';
+      setErrorMsg(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const availableDriversCount = drivers.filter((d) => d.isAvailable).length;
   const availableVehiclesCount = vehicles.filter((v) => v.status === 1).length;
 
@@ -157,7 +227,10 @@ export function FleetPage() {
             Manage delivery driver personnel, licenses, and motorized commercial vehicle fleet
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <Button variant="secondary" leftIcon={<Plus size={16} />} onPress={() => { setErrorMsg(''); setShowCustomerModal(true); }}>
+            Add Customer
+          </Button>
           <Button variant="secondary" leftIcon={<Plus size={16} />} onPress={() => { setErrorMsg(''); setShowDriverModal(true); }}>
             Register Driver
           </Button>
@@ -198,6 +271,13 @@ export function FleetPage() {
           onPress={() => setActiveTab('vehicles')}
         >
           Vehicles ({vehicles.length})
+        </Button>
+        <Button
+          variant={activeTab === 'customers' ? 'primary' : 'ghost'}
+          leftIcon={<Building2 size={16} />}
+          onPress={() => setActiveTab('customers')}
+        >
+          Customers ({customers.length})
         </Button>
       </Card>
 
@@ -304,6 +384,56 @@ export function FleetPage() {
         </Card>
       )}
 
+      {activeTab === 'customers' && (
+        <Card className="table-wrap">
+          {loading ? (
+            <Skeleton rows={4} />
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Company</th>
+                  <th>Contact Person</th>
+                  <th>Email</th>
+                  <th>Phone</th>
+                  <th>Portal Access</th>
+                  <th style={{ textAlign: 'right' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {customers.map((c) => (
+                  <tr key={c.id}>
+                    <td style={{ fontWeight: 700 }}>{c.companyName}</td>
+                    <td>{c.contactName}</td>
+                    <td style={{ color: 'var(--text-muted)' }}>{c.email}</td>
+                    <td>{c.phoneNumber}</td>
+                    <td>
+                      <Badge
+                        label={c.userId ? 'Portal Enabled' : 'No Login'}
+                        variant={c.userId ? 'success' : 'neutral'}
+                        dot
+                      />
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {!c.userId && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          leftIcon={<KeyRound size={14} />}
+                          onPress={() => { setErrorMsg(''); setPortalPassword(''); setPortalCustomer(c); }}
+                        >
+                          Enable Portal
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      )}
+
       <Modal
         visible={showVehicleModal}
         onClose={() => setShowVehicleModal(false)}
@@ -382,6 +512,53 @@ export function FleetPage() {
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
             <Button variant="secondary" onPress={() => setShowDriverModal(false)}>Cancel</Button>
             <Button type="submit" loading={submitting}>Save Driver</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        visible={showCustomerModal}
+        onClose={() => setShowCustomerModal(false)}
+        title="Add Customer Profile"
+        subtitle="Create a business customer record for dispatch and tracking portal access."
+        maxWidth="520px"
+      >
+        <form onSubmit={handleAddCustomer}>
+          <TextField label="Company Name" required placeholder="e.g. Acme Retail LLC" value={companyName} onChangeText={setCompanyName} />
+          <TextField label="Primary Contact Name" required placeholder="e.g. Morgan Reed" value={contactName} onChangeText={setContactName} />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+            <TextField label="Email" type="email" required placeholder="logistics@acme.com" value={customerEmail} onChangeText={setCustomerEmail} />
+            <TextField label="Phone" type="tel" required placeholder="+1-555-0192" value={customerPhone} onChangeText={setCustomerPhone} />
+          </div>
+          {errorMsg && <p className="error-text" style={{ marginBottom: '0.85rem' }}>{errorMsg}</p>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <Button variant="secondary" onPress={() => setShowCustomerModal(false)}>Cancel</Button>
+            <Button type="submit" loading={submitting}>Save Customer</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        visible={Boolean(portalCustomer)}
+        onClose={() => setPortalCustomer(null)}
+        title="Enable Customer Portal Login"
+        subtitle={portalCustomer ? `Provision Customer role access for ${portalCustomer.companyName} (${portalCustomer.email})` : ''}
+        maxWidth="460px"
+      >
+        <form onSubmit={handleCreatePortalAccount}>
+          <TextField
+            label="Initial Portal Password"
+            type="password"
+            secureTextEntry
+            required
+            placeholder="Minimum 8 characters"
+            value={portalPassword}
+            onChangeText={setPortalPassword}
+          />
+          {errorMsg && <p className="error-text" style={{ marginBottom: '0.85rem' }}>{errorMsg}</p>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <Button variant="secondary" onPress={() => setPortalCustomer(null)}>Cancel</Button>
+            <Button type="submit" loading={submitting}>Enable Login</Button>
           </div>
         </form>
       </Modal>

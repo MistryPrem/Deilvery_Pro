@@ -181,6 +181,7 @@ public class CustomerService : ICustomerService
             .Select(c => new CustomerDto
             {
                 Id = c.Id,
+                UserId = c.UserId,
                 CompanyName = c.CompanyName,
                 ContactName = c.ContactName,
                 Email = c.Email,
@@ -208,11 +209,56 @@ public class CustomerService : ICustomerService
         return new CustomerDto
         {
             Id = c.Id,
+            UserId = c.UserId,
             CompanyName = c.CompanyName,
             ContactName = c.ContactName,
             Email = c.Email,
             PhoneNumber = c.PhoneNumber,
             IsActive = c.IsActive
+        };
+    }
+
+    public async Task<CustomerDto> CreatePortalAccountAsync(Guid customerId, CreateCustomerAccountRequest request, CancellationToken ct = default)
+    {
+        var customer = await _db.Customers.FirstOrDefaultAsync(c => c.Id == customerId, ct)
+            ?? throw new DomainException("Customer not found.", 404);
+
+        if (customer.UserId.HasValue)
+            throw new DomainException("Customer already has a linked portal account.", 409);
+
+        var email = customer.Email.Trim().ToLowerInvariant();
+        if (await _db.Users.AnyAsync(u => u.Email == email, ct))
+            throw new DomainException("A user account with this customer's email already exists.", 409);
+
+        var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == "Customer", ct)
+            ?? throw new DomainException("Customer role not found.", 500);
+
+        var user = new User
+        {
+            FullName = customer.ContactName,
+            Email = email,
+            PhoneNumber = customer.PhoneNumber,
+            IsActive = true,
+            MustChangePassword = true
+        };
+        user.PasswordHash = new PasswordHasher<User>().HashPassword(user, request.Password);
+        user.UserRoles.Add(new Domain.Entities.UserRole { User = user, Role = role });
+
+        customer.User = user;
+        customer.UpdatedAtUtc = DateTime.UtcNow;
+
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync(ct);
+
+        return new CustomerDto
+        {
+            Id = customer.Id,
+            UserId = user.Id,
+            CompanyName = customer.CompanyName,
+            ContactName = customer.ContactName,
+            Email = customer.Email,
+            PhoneNumber = customer.PhoneNumber,
+            IsActive = customer.IsActive
         };
     }
 }
@@ -320,6 +366,70 @@ public class TrackingService : ITrackingService
             .Select(g => g.First())
             .ToList();
     }
+
+    public async Task<PublicTrackingDto?> GetPublicTrackingAsync(string trackingNumber, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(trackingNumber)) return null;
+        var normalized = trackingNumber.Trim().ToUpperInvariant();
+
+        var order = await _db.Orders.AsNoTracking()
+            .Include(o => o.Deliveries)
+                .ThenInclude(d => d.Events)
+            .FirstOrDefaultAsync(o => o.TrackingNumber.ToUpper() == normalized, ct);
+
+        if (order is null) return null;
+
+        var latestDelivery = order.Deliveries
+            .OrderByDescending(d => d.CreatedAtUtc)
+            .FirstOrDefault();
+
+        var events = latestDelivery?.Events
+            .OrderBy(e => e.CreatedAtUtc)
+            .Select(e => new PublicTrackingEventDto
+            {
+                Status = e.Status,
+                MilestoneLabel = FormatMilestoneLabel(e.Status),
+                CreatedAtUtc = e.CreatedAtUtc
+            })
+            .ToList() ?? new List<PublicTrackingEventDto>();
+
+        return new PublicTrackingDto
+        {
+            TrackingNumber = order.TrackingNumber,
+            OrderNumber = order.OrderNumber,
+            Status = latestDelivery?.Status ?? DeliveryStatus.Assigned,
+            PickupArea = MaskAddressToArea(order.PickupAddress, "Origin Hub"),
+            DropoffArea = MaskAddressToArea(order.DeliveryAddress, "Destination Area"),
+            ScheduledDateUtc = latestDelivery?.ScheduledDateUtc ?? order.ExpectedDeliveryDateUtc,
+            PickedUpAtUtc = latestDelivery?.PickedUpAtUtc,
+            CompletedAtUtc = latestDelivery?.CompletedAtUtc,
+            Events = events
+        };
+    }
+
+    private static string MaskAddressToArea(string address, string fallback)
+    {
+        var parts = address.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Length >= 2 ? string.Join(", ", parts.Skip(1).Take(2)) : fallback;
+    }
+
+    private static string FormatMilestoneLabel(DeliveryStatus status) => status switch
+    {
+        DeliveryStatus.Assigned => "Courier Assigned",
+        DeliveryStatus.Accepted => "Courier Confirmed",
+        DeliveryStatus.ReachedPickup => "Arrived at Origin Facility",
+        DeliveryStatus.PickedUp => "Parcel Picked Up",
+        DeliveryStatus.InTransit => "In Transit",
+        DeliveryStatus.ReachedDestination => "Arrived in Destination Area",
+        DeliveryStatus.Delivered => "Delivered",
+        DeliveryStatus.DeliveryFailed => "Delivery Attempt Failed",
+        DeliveryStatus.CustomerUnavailable => "Recipient Unavailable",
+        DeliveryStatus.AddressIssue => "Address Clarification Needed",
+        DeliveryStatus.PackageDamaged => "Package Exception Reported",
+        DeliveryStatus.ReturnInitiated => "Return to Origin Initiated",
+        DeliveryStatus.Returned => "Returned to Sender",
+        _ => "Status Updated"
+    };
 }
 
 public class ReportService : IReportService
@@ -398,5 +508,48 @@ public class ReportService : IReportService
             SuccessRatePercent = rate,
             DailySeries = series
         };
+    }
+
+    public async Task<IReadOnlyList<FleetComplianceAlertDto>> GetComplianceAlertsAsync(CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+        var warningCutoff = now.AddDays(30);
+
+        var driverAlerts = await _db.Drivers.AsNoTracking()
+            .Include(d => d.User)
+            .Where(d => d.IsActive && d.LicenseExpiryUtc <= warningCutoff)
+            .Select(d => new FleetComplianceAlertDto
+            {
+                Type = d.LicenseExpiryUtc <= now ? "DriverLicenseExpired" : "DriverLicenseExpiring",
+                Severity = d.LicenseExpiryUtc <= now ? "danger" : "warning",
+                EntityId = d.Id,
+                Title = d.LicenseExpiryUtc <= now
+                    ? $"Expired License: {d.User.FullName}"
+                    : $"License Expiring Soon: {d.User.FullName}",
+                Detail = $"License {d.LicenseNumber} expires {d.LicenseExpiryUtc:yyyy-MM-dd}",
+                DueDateUtc = d.LicenseExpiryUtc
+            })
+            .ToListAsync(ct);
+
+        var vehicleAlerts = await _db.Vehicles.AsNoTracking()
+            .Where(v => v.IsActive && (v.Status == VehicleStatus.Maintenance || v.Status == VehicleStatus.OutOfService))
+            .Select(v => new FleetComplianceAlertDto
+            {
+                Type = "VehicleMaintenance",
+                Severity = v.Status == VehicleStatus.OutOfService ? "danger" : "warning",
+                EntityId = v.Id,
+                Title = v.Status == VehicleStatus.OutOfService
+                    ? $"Vehicle Out of Service: {v.RegistrationNumber}"
+                    : $"Vehicle in Maintenance: {v.RegistrationNumber}",
+                Detail = $"{v.Make} {v.Model} ({v.VehicleType})",
+                DueDateUtc = v.UpdatedAtUtc ?? v.CreatedAtUtc
+            })
+            .ToListAsync(ct);
+
+        return driverAlerts
+            .Concat(vehicleAlerts)
+            .OrderByDescending(a => a.Severity == "danger")
+            .ThenBy(a => a.DueDateUtc)
+            .ToList();
     }
 }

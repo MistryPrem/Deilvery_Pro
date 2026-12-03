@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Truck, ShieldCheck, ArrowRight, UserCheck, Mail, Lock } from 'lucide-react';
 import { validators } from '@shared/utils/validators';
 import { apiClient } from '../api/client';
@@ -223,10 +223,15 @@ export function LoginPage() {
 
           <div style={{
             marginTop: '1.35rem', paddingTop: '1rem', borderTop: '1px solid var(--border)',
-            display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)', fontSize: '0.775rem',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', color: 'var(--text-muted)', fontSize: '0.775rem',
           }}>
-            <UserCheck size={14} color="var(--success)" />
-            <span>Role-Based Access Control enforced on backend API</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <UserCheck size={14} color="var(--success)" />
+              <span>RBAC enforced on API</span>
+            </span>
+            <Link to="/track" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+              Track a Shipment &rarr;
+            </Link>
           </div>
         </div>
       </div>
